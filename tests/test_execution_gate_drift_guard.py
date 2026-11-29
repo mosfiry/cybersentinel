@@ -229,5 +229,5 @@ def test_reconstruct_execution_plan_round_trips_the_honest_plan():
     plan = _derive_canonical_plan(tool_name)
     rebuilt = reconstruct_execution_plan(plan.to_dict())
     assert rebuilt.plan_fingerprint == plan.plan_fingerprint
-    ok, reason = gate_action_against_plan(rebuilt, action_id="step-1", tool_name=tool_name, arguments={"query": "example"})
+    ok, _code, reason = gate_action_against_plan(rebuilt, action_id="step-1", tool_name=tool_name, arguments={"query": "example"})
     assert ok, reason
