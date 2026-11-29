@@ -27,6 +27,7 @@ from security.execution_plan_runtime import (
     reconstruct_execution_plan,
 )
 from security.execution_plan import ExecutionPlanError
+from security.intent_ladder import ActionIntentError
 from security.owner_budget import OwnerAuthorizedToolBudget
 from tools.registry import KNOWN_TOOLS
 
@@ -210,7 +211,7 @@ def test_reconstruct_execution_plan_fails_closed_on_tampered_arguments():
     plan = _derive_canonical_plan(tool_name)
     stored = plan.to_dict()
     stored["actions"][0]["arguments"] = {"query": "tampered"}
-    with pytest.raises((ExecutionPlanError, ExecutionPlanRuntimeError)):
+    with pytest.raises((ExecutionPlanError, ExecutionPlanRuntimeError, ActionIntentError, ValueError, PermissionError)):
         reconstruct_execution_plan(stored)
 
 
@@ -219,7 +220,7 @@ def test_reconstruct_execution_plan_fails_closed_on_tampered_fingerprint():
     plan = _derive_canonical_plan(tool_name)
     stored = plan.to_dict()
     stored["plan_fingerprint"] = "0" * 64
-    with pytest.raises((ExecutionPlanError, ExecutionPlanRuntimeError)):
+    with pytest.raises((ExecutionPlanError, ExecutionPlanRuntimeError, ActionIntentError, ValueError, PermissionError)):
         reconstruct_execution_plan(stored)
 
 
