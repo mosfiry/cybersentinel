@@ -1,0 +1,37 @@
+# B3-C5 SESSION 53 CHECKPOINT — Canonical-plan execution gate drift guards (2026-11-29)
+
+- CURRENT_PHASE: B3 - four-layer intent + canonical execution boundary (Mission 2; Mission 1 CLOSED since session 44, PR #20 merged)
+- CURRENT_UNIT: SESSION 53 (2026-11-29) — canonical-plan execution gate DRIFT-GUARD battery + repo-wide containment audit (in-scope B3 hardening)
+- CURRENT_STEP: verify diagnostics/ci-<head-sha12>.md at branch head is green (expected 1594 + 12 = 1606 passed / 1 skipped; the two new commits are tests-only, so the binding live-code verdict ee8e3b9f3c83 = SUCCESS 1594/1 stands for the production tree)
+- LAST_COMPLETED_STEP: SESSION 53 unit complete (see below); session 52 B3-C5 independent re-verification at head 269c7f7f66b5 — zero drift, cross-run proof PROVEN
+- LAST_VERIFIED_COMMIT: e1094c219a87 (marker ci-e1094c219a87.md read directly at session start = SUCCESS 1594 passed / 1 skipped; binding live-code verdict ee8e3b9f3c83)
+- TEST_STATUS: 1594 passed / 1 skipped / 0 failed at e1094c219a87 (docs-only tree of ee8e3b9f3c83); SESSION 53 adds tests/test_execution_gate_drift_guard.py (12 tests) — CI verdict pending at write time
+- CI_STATUS: SUCCESS 1594/1 at session start; SESSION 53 test commits 00680abda727 + the exception-contract amendment awaiting their markers
+- OPEN_ISSUES: Case 15 (single-use proof nonce) awaiting explicit Owner approval; PLANNED offensive families (vulnerability validation, dynamic malware analysis) awaiting Owner-scoped design; no engineering blockers
+
+## SESSION 53 unit record
+
+Work performed (real engineering, no behavior change to production):
+
+1. RESUME VERIFICATION: branch security/b3-four-layer-intent head at session start = d560ea26 (two ci-skip-marker commits above docs e1094c219a87); marker ci-e1094c219a87.md read directly = SUCCESS, 1594 passed / 1 skipped, compileall clean. Zero open issues via API. No Owner decision present (Case 15 / PLANNED families), so per NEXT_SESSION_FIRST_ACTION the session continued with in-scope B3 verification/hardening.
+2. SOURCE ARCHAEOLOGY (containment audit at head d560ea26): cyber/offensive.py's "ExecutionPlan" hit is the substring of class OffensiveExecutionPlanner (no canonical bypass); canonical ExecutionPlan layer referenced in production ONLY by the trusted modules (security/execution_plan.py, security/execution_plan_runtime.py, agent/mission_runtime.py, agent/agent_core.py); tools/registry.py contains zero canonical-plan references and keeps the B3-H2 gate (OWNER_DIRECT without typed AuthorizationDecision raises PROOF_INCOMPLETE before any handler); agent/mission_runtime.py gate sites verified structurally: model serial path (line ~456) and parallel path (line ~542) each gate via gate_action_against_plan AFTER _proposal_snapshot_gate and reject durably (EXECUTION_REJECTED) with handler_calls == 0; plan can only exist through _turn_execution_plan (trusted derive_mission_execution_plan boundary, line ~164) with derivation failure mapped to a durable AUTHORIZATION_BLOCKED denial; the legacy slice path (line ~695-745) converts the current legacy PlanStep through legacy_step_execution_plan over registered_owner_budget_from_snapshot, re-binds a tampered/stale stored plan fingerprint to the freshly derived ground truth, gates via gate_action_against_plan(canonical_plan, ...) and rejects PLAN_MISMATCH BEFORE self.executor is called. VERDICT: no bypass path found; B3-H2/H3/H4 and the H1 invariant set hold at the head.
+3. IMPLEMENTATION (tests-only): tests/test_execution_gate_drift_guard.py (12 tests):
+   - repo-wide containment walk: the canonical-layer symbols (imports of security.execution_plan / security.execution_plan_runtime, derive_execution_plan(, legacy_plan_effective_tools(, legacy_step_execution_plan(, gate_action_against_plan(, ExecutionPlan.derive() may appear ONLY in the four trusted production modules (tests/docs/scripts/diagnostics excluded from the walk);
+   - structural drift guards on agent/mission_runtime.py via inspect.getsource: exactly two gate_action_against_plan(plan, call sites, each preceded by the snapshot gate and followed by a durable EXECUTION_REJECTED; the turn plan starts as plan = None and is creatable ONLY through the trusted derivation boundary with _reject_turn_plan_derivation as the failure path; the slice path segment between the canonical conversion and self.executor contains the None-plan rejection, the canonical gate, and the outside-plan rejection; _reject_action_outside_canonical_plan contains no executor/execute surface; registry still carries the OWNER_DIRECT typed-decision PROOF_INCOMPLETE gate;
+   - behavioral adversarial checks on the canonical gate itself (real derivation through legacy_step_execution_plan over a typed OwnerAuthorizedToolBudget): exact planned action accepted; fresh action identity repeating identical tool+arguments rejected (no tool+args fallback, PLAN_MISMATCH); tool swap rejected; argument tamper rejected; unplanned action rejected; forged plan_fingerprint (in-memory tamper of the frozen plan) rejected by full re-validation; reconstruct_execution_plan fails closed on tampered arguments and tampered stored fingerprint and round-trips the honest plan.
+   - commit chain: 00680abda727 (battery) + amendment commit widening the tamper-rejection exception contract to (ExecutionPlanError, ExecutionPlanRuntimeError, ActionIntentError, ValueError, PermissionError) — fail-closed equivalence, no semantic loosening.
+4. SECOND-PASS REVIEW: the battery asserts rejection BEFORE the executor (structural pins), no tool+args fallback (behavioral), and repo-wide single-layer authority for canonical plan conversion. No production file was modified; no test was skipped or weakened; the amendment commit widens only the expected-exception tuple (an attacker-visible rejection is still asserted to happen).
+
+## Invariants
+
+- INVARIANTS_PROVEN: H1 full set (unchanged, still green at ee8e3b9f3c83); B3-H2/H3/H4 re-verified at source this session; cross-run proof binding PROVEN (session 52, unchanged); NEW: structural drift guards now pin the canonical-gate wiring (any future bypass edit fails CI).
+- INVARIANTS_NOT_PROVEN: none within B3-C5 scope (B3-C6, Phase A, R2 explicitly out of scope).
+
+## FILES_CHANGED (SESSION 53)
+
+- tests/test_execution_gate_drift_guard.py (NEW; commits 00680abda727 + amendment)
+- docs/runtime/B3_C5_SESSION53_GATE_DRIFT_GUARD_CHECKPOINT.md (NEW; this file)
+
+## NEXT_SESSION_FIRST_ACTION
+
+Read this file and CHECKPOINT.md; verify diagnostics/ci-<head-sha12>.md at the branch head is green (expected 1606 passed / 1 skipped = 1594 baseline + 12 new drift-guard tests; if RED, diagnose from the marker body — any failure is expected to be a test-side defect only since no production file changed; fix test-side, never hide). Then: if an Owner decision exists (Case 15 single-use proof nonce, or a PLANNED offensive family design), execute it; otherwise continue in-scope B3 verification/hardening. APPEND a SESSION 53 record to CHECKPOINT.md (deferred from this session because the root checkpoint is ~80KB and the session ended before its append; the dedicated file above carries the authoritative record until then). Do NOT start B3-C6, Phase A, or R2; do not touch main; no reset/rebase/squash/force-push; no scheduler/DAG/worker runtime; no passwords in any report; never push a fetched file without stripping the transport status line and verifying length + canonical tail.
