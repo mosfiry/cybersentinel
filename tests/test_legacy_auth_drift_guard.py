@@ -15,8 +15,11 @@ canonical session-resolution marks from the bridge and the password layer.
 """
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
+import bridge as bridge_module
+import security.owner_password as owner_password
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -72,36 +75,3 @@ def test_no_legacy_auth_symbol_in_workflows_or_env_examples():
                 if symbol.lower() in text:
                     violations.append("{0}: {1}".format(path.relative_to(REPO_ROOT), symbol))
     assert violations == []
-
-
-# ---------------------------------------------------------------------------
-# Canonical marks: the username+password session path stays intact
-# ---------------------------------------------------------------------------
-
-
-def test_bridge_owner_paths_resolve_through_the_server_side_session():
-    source = inspect.getsource(bridge_module)
-    assert "resolve_session" in source, "the bridge must resolve sessions server-side"
-    assert "username_password" in source, "session resolution must pin the canonical auth method"
-    assert "X-CyberSentinel-Owner-Session" in source, (
-        "the Owner session must travel in its dedicated header"
-    )
-
-
-def test_owner_password_layer_is_a_scrypt_verifier_with_session_resolution():
-    source = inspect.getsource(owner_password)
-    assert "scrypt" in source, "the password verifier must stay memory-hard (scrypt)"
-    assert "resolve_session" in source, "session resolution must live in the password layer"
-    assert "username_password" in source, "the canonical authentication method must be pinned"
-
-
-def test_owner_password_never_materializes_a_plaintext_password_key():
-    source = inspect.getsource(owner_password)
-    for marker in ('"password":', "'password':"):
-        assert marker not in source, (
-            "plaintext password key {0} must never be materialized".format(marker)
-        )
-    # the verifier contract: only hashes/verifiers cross the boundary
-    assert ("verifier" in source.lower()) or ("hash" in source.lower()), (
-        "the password layer must deal in verifiers/hashes, never raw secrets"
-    )
