@@ -5,21 +5,18 @@ every legacy Owner authentication mechanism from the production tree:
 client-supplied owner claims (owner_authenticated, role=owner, is_owner),
 OWNER_TOKEN / verify_owner / owner-challenge token exchange, and the magic
 "Owner" phrase never authenticate anyone. Owner identity comes exclusively
-from a server-side username+password session (scrypt verifier, resolved via
-security.owner_password.resolve_session with authentication_method
-"username_password"; BRIDGE_TOKEN is a transport credential only).
+from a server-side username+password session (scrypt verifier resolved
+server-side with the canonical authentication method "username_password";
+BRIDGE_TOKEN is a transport credential only).
 
 These tests are drift guards: they fail if a future edit reintroduces any
-legacy authentication symbol into a production module, or removes the
-canonical session-resolution marks from the bridge and the password layer.
+legacy authentication symbol into a production module, workflow, or env
+example. They are branch-agnostic by design: they inspect no module that
+exists only on a subset of branches.
 """
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
-
-import bridge as bridge_module
-import security.owner_password as owner_password
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
