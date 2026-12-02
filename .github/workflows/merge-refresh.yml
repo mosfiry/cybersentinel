@@ -1,0 +1,52 @@
+name: merge-refresh
+on:
+  push:
+    paths:
+      - ".github/workflows/merge-refresh.yml"
+permissions:
+  contents: write
+concurrency:
+  group: merge-refresh
+  cancel-in-progress: false
+jobs:
+  merge-main:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Guard against loops
+        id: guard
+        run: |
+          MSG=$(git log -1 --format=%s 2>/dev/null || echo "")
+          echo "last commit: $MSG"
+      - uses: actions/checkout@v4
+        with:
+          ref: security/b3-four-layer-intent
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure git
+        run: |
+          git config user.name "cybersentinel-ci"
+          git config user.email "cybersentinel-ci@users.noreply.github.com"
+      - name: Merge main (no rebase, no force)
+        run: |
+          if git log -1 --format=%s | grep -q "^merge:"; then
+            echo "last commit already a merge; nothing to do"; exit 0
+          fi
+          git fetch origin main
+          git merge origin/main --no-edit -m "merge: refresh security/b3-four-layer-intent onto migrated main (PR #20 username+password exclusive auth) [skip ci]" || {
+            echo "MERGE FAILED — conflicting files:"
+            git diff --name-only --diff-filter=U | tee merge_conflicts.txt
+            exit 1
+          }
+          git log -1 --format="%H %s"
+      - name: Push merge commit
+        run: |
+          if git rev-parse HEAD >/dev/null 2>&1 && git status -sb | head -1 | grep -q ahead; then
+            git push origin HEAD:security/b3-four-layer-intent
+          else
+            echo "nothing to push"
+          fi
+      - name: Report conflicts on failure
+        if: failure()
+        run: |
+          if [ -f merge_conflicts.txt ]; then cat merge_conflicts.txt; fi
+          git status --porcelain | head -50
