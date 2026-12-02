@@ -1,31 +1,16 @@
-# CI run 424aa05dd13e
+# CI run d3233bfebe6a
 result: FAILURE
 
 ## pytest failed (exit 1)
-lay - ValueError: unsupported Owner authentication method
+ unsupported Owner authentication method
+FAILED tests/test_execution_proof_boundary.py::test_execution_class_mismatch_owner_direct_proof_in_mission_bound_call - ValueError: unsupported Owner authentication method
+FAILED tests/test_execution_proof_boundary.py::test_registry_binds_proof_to_the_supplied_authorization_decision - ValueError: unsupported Owner authentication method
+FAILED tests/test_failure_recovery_replan.py::test_tool_exception_is_ambiguous_and_requires_recovery - ValueError: unsupported Owner authentication method
+FAILED tests/test_failure_recovery_replan.py::test_tool_timeout_is_ambiguous_and_requires_recovery - ValueError: unsupported Owner authentication method
+FAILED tests/test_failure_recovery_replan.py::test_reconcile_not_executed_permits_exactly_one_safe_retry - ValueError: unsupported Owner authentication method
+FAILED tests/test_failure_recovery_replan.py::test_reconcile_executed_records_evidence_without_replay - ValueError: unsupported Owner authentication method
 FAILED tests/test_failure_recovery_replan.py::test_deterministic_failed_result_is_failure_observation_not_evidence - ValueError: unsupported Owner authentication method
 FAILED tests/test_intelligence_fusion_runtime.py::test_native_runtime_parallel_calls_have_independent_results - ValueError: unsupported Owner authentication method
-FAILED tests/test_legacy_auth_drift_guard.py::test_no_legacy_auth_symbol_in_any_production_module - AssertionError: legacy authentication symbols reappeared in production: security/tool_adapter.py: OWNER_TOKEN, security/tool_adapter.py: owner_token
-assert ['security/to... owner_token'] == []
-  
-  Left contains 2 more items, first extra item: 'security/tool_adapter.py: OWNER_TOKEN'
-  
-  Full diff:
-  - []
-  + [
-  +     'security/tool_adapter.py: OWNER_TOKEN',
-  +     'security/tool_adapter.py: owner_token',
-  + ]
-FAILED tests/test_legacy_auth_drift_guard.py::test_no_legacy_auth_symbol_in_workflows_or_env_examples - AssertionError: assert ['.github/wor... owner_token'] == []
-  
-  Left contains 2 more items, first extra item: '.github/workflows/github-only-poc.yml: OWNER_TOKEN'
-  
-  Full diff:
-  - []
-  + [
-  +     '.github/workflows/github-only-poc.yml: OWNER_TOKEN',
-  +     '.github/workflows/github-only-poc.yml: owner_token',
-  + ]
 FAILED tests/test_long_horizon_deterministic.py::test_long_horizon_trajectory_records_full_reasoning_lifecycle - ValueError: unsupported Owner authentication method
 FAILED tests/test_native_model_protocol.py::test_native_loop_executes_tool_then_models_again - ValueError: unsupported Owner authentication method
 FAILED tests/test_owner_budget_authorization.py::test_effective_tools_are_owner_budget_intersection_model_request - ValueError: unsupported Owner authentication method
@@ -122,4 +107,4 @@ ERROR tests/test_scoped_tls_observation.py::test_wrong_port_outside_scope_asset_
 ERROR tests/test_scoped_tls_observation.py::test_observed_certificate_san_never_widens_scope - AttributeError: <module 'security.owner_policy' from '/home/runner/work/cybersentinel/cybersentinel/security/owner_policy.py'> has no attribute 'OWNER_TOKEN'
 ERROR tests/test_scoped_tls_observation.py::test_decision_issued_for_another_tool_is_rejected - AttributeError: <module 'security.owner_policy' from '/home/runner/work/cybersentinel/cybersentinel/security/owner_policy.py'> has no attribute 'OWNER_TOKEN'
 ERROR tests/test_scoped_tls_observation.py::test_tampered_plan_hash_is_rejected - AttributeError: <module 'security.owner_policy' from '/home/runner/work/cybersentinel/cybersentinel/security/owner_policy.py'> has no attribute 'OWNER_TOKEN'
-104 failed, 1558 passed, 1 skipped, 40 errors in 34.43s
+102 failed, 1560 passed, 1 skipped, 40 errors in 33.17s
