@@ -88,7 +88,7 @@ def _owner_context(tmp_path, monkeypatch, request_id="req-r1"):
     import security.owner_policy as owner_policy
 
     monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
-    evidence = owner_policy._issue_evidence("owner_token", request_id, "proof")
+    evidence = owner_policy._issue_evidence("username_password", request_id, "proof")
     policy = owner_policy.capture_policy_snapshot(request_id, evidence)
     return AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=policy)
 
