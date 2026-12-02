@@ -1,9 +1,6 @@
 name: merge-refresh
-# re-trigger: 2
 on:
   push:
-    paths:
-      - ".github/workflows/merge-refresh.yml"
 permissions:
   contents: write
 concurrency:
@@ -13,41 +10,61 @@ jobs:
   merge-main:
     runs-on: ubuntu-latest
     steps:
-      - name: Guard against loops
-        id: guard
-        run: |
-          MSG=$(git log -1 --format=%s 2>/dev/null || echo "")
-          echo "last commit: $MSG"
       - uses: actions/checkout@v4
         with:
           ref: security/b3-four-layer-intent
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
       - name: Configure git
         run: |
           git config user.name "cybersentinel-ci"
           git config user.email "cybersentinel-ci@users.noreply.github.com"
-      - name: Merge main (no rebase, no force)
+      - name: Merge main if not already contained
+        id: merge
         run: |
-          if git log -1 --format=%s | grep -q "^merge:"; then
-            echo "last commit already a merge; nothing to do"; exit 0
+          set -o pipefail
+          git fetch origin main security/b3-four-layer-intent
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "outcome=already-merged" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          git fetch origin main
-          git merge origin/main --no-edit -m "merge: refresh security/b3-four-layer-intent onto migrated main (PR #20 username+password exclusive auth) [skip ci]" || {
-            echo "MERGE FAILED — conflicting files:"
-            git diff --name-only --diff-filter=U | tee merge_conflicts.txt
-            exit 1
-          }
-          git log -1 --format="%H %s"
-      - name: Push merge commit
-        run: |
-          if git rev-parse HEAD >/dev/null 2>&1 && git status -sb | head -1 | grep -q ahead; then
-            git push origin HEAD:security/b3-four-layer-intent
+          if git merge origin/main --no-edit -m "merge: refresh security/b3-four-layer-intent onto migrated main (PR #20 username+password exclusive auth)"; then
+            echo "outcome=merged" >> "$GITHUB_OUTPUT"
+            git rev-parse HEAD > merged_head.txt
           else
-            echo "nothing to push"
+            echo "outcome=conflict" >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U > merge_conflicts.txt || true
+            git merge --abort
           fi
-      - name: Report conflicts on failure
-        if: failure()
+      - name: Push merge commit (with race retry)
+        if: steps.merge.outputs.outcome == 'merged'
         run: |
-          if [ -f merge_conflicts.txt ]; then cat merge_conflicts.txt; fi
-          git status --porcelain | head -50
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:security/b3-four-layer-intent; then
+              echo "pushed"; exit 0
+            fi
+            echo "push rejected; pulling and retrying"
+            git fetch origin security/b3-four-layer-intent
+            git merge origin/security/b3-four-layer-intent --no-edit || exit 1
+          done
+          exit 1
+      - name: Write report
+        if: always()
+        run: |
+          HEAD12=$(git rev-parse --short=12 HEAD)
+          OUT="${{ steps.merge.outputs.outcome }}"
+          {
+            echo "# merge-refresh report $HEAD12"
+            echo "outcome: $OUT"
+            if [ -f merge_conflicts.txt ]; then
+              echo "conflicting files:"
+              cat merge_conflicts.txt
+            fi
+          } > "diagnostics/merge-refresh-$HEAD12.md"
+          git add "diagnostics/merge-refresh-$HEAD12.md" 2>/dev/null || true
+          if git diff --cached --quiet; then echo "no report changes"; exit 0; fi
+          git commit -m "ci: merge-refresh report ($OUT) (ci-skip-marker)"
+          for i in 1 2 3; do
+            git push origin HEAD:security/b3-four-layer-intent && break
+            git fetch origin security/b3-four-layer-intent
+            git merge origin/security/b3-four-layer-intent --no-edit || exit 1
+          done
