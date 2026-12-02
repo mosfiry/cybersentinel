@@ -55,10 +55,15 @@ def _iter_production_python_files():
 def test_no_legacy_auth_symbol_in_any_production_module():
     violations = []
     for _path, rel, text in _iter_production_python_files():
-        lowered = text.lower()
-        for symbol in LEGACY_AUTH_SYMBOLS:
-            if symbol.lower() in lowered:
-                violations.append("{0}: {1}".format(rel, symbol))
+        for line_no, line in enumerate(text.splitlines(), start=1):
+            if "DRIFT-GUARD-ALLOWED" in line:
+                # documented defense-only denylist literal (redaction/secret-scan),
+                # never an authentication mechanism; audited by the self-audit test
+                continue
+            lowered = line.lower()
+            for symbol in LEGACY_AUTH_SYMBOLS:
+                if symbol.lower() in lowered:
+                    violations.append("{0}:{1}: {2}".format(rel, line_no, symbol))
     assert violations == [], (
         "legacy authentication symbols reappeared in production: " + ", ".join(violations)
     )
@@ -68,13 +73,15 @@ def test_no_legacy_auth_symbol_in_workflows_or_env_examples():
     violations = []
     for pattern in (".github/workflows/*.yml", ".env.example", ".env.agent.example"):
         for path in sorted(REPO_ROOT.glob(pattern)):
-            text = path.read_text(encoding="utf-8", errors="replace").lower()
-            if "DRIFT-GUARD-ALLOWED" in text:
-                continue
-            for symbol in LEGACY_AUTH_SYMBOLS:
-                if symbol.lower() in text:
-                    violations.append("{0}: {1}".format(path.relative_to(REPO_ROOT), symbol))
+            for line_no, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+                if "DRIFT-GUARD-ALLOWED" in line:
+                    continue
+                lowered = line.lower()
+                for symbol in LEGACY_AUTH_SYMBOLS:
+                    if symbol.lower() in lowered:
+                        violations.append("{0}:{1}: {2}".format(path.relative_to(REPO_ROOT), line_no, symbol))
     assert violations == []
+
 
 
 def test_audit_finding_is_recorded_in_this_module():
