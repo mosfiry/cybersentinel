@@ -49,7 +49,7 @@ def test_registry_has_schema_and_per_tool_policy():
     from security.authorization_context import AuthorizationContext
     from security.execution_boundary import OwnerDirectBoundary
 
-    evidence = owner_policy._issue_evidence("owner_token", "v44-search", "test")
+    evidence = owner_policy._issue_evidence("username_password", "v44-search", "test")
     auth_context = AuthorizationContext("v44-search", evidence, owner_policy.capture_policy_snapshot("v44-search", evidence))
     decision = authorize_tool(["search", "CVE-2026"], context=auth_context)
     assert decision.allowed
