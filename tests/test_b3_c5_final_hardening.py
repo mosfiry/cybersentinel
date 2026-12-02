@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pytest
 
+from owner_session_testutils import allow_owner_sessions
+
 import security.owner_policy as owner_policy
 import tools.registry
 from runtime_authorization import make_test_authorization_context, make_test_snapshot
@@ -174,7 +176,7 @@ def test_replayed_proof_rejected_at_registry_under_rotated_run_without_handler(t
 
 @pytest.fixture
 def mission_env(tmp_path, monkeypatch):
-    monkeypatch.setattr(owner_policy, "OWNER_TOKEN", "valid-owner")
+    allow_owner_sessions(monkeypatch, "valid-owner")
     return tmp_path
 
 
@@ -209,7 +211,7 @@ def test_agent_core_slice_executor_passes_live_execution_run_id_to_registry(miss
     monkeypatch.setattr(agent_core_module, "execute_tool", fake_execute)
     provider = MissionProvider([ProviderResponse(tool_calls=[ToolCall("status", {}, "c1")])])
     core = AgentCore(ModelRouter([provider]), store=MissionStore(Path(mission_env) / "missions.sqlite3"))
-    result = core.run_owner_mission("Investigate system status", owner_token="valid-owner", run=True)
+    result = core.run_owner_mission("Investigate system status", owner_session_token="valid-owner", run=True)
     assert captured.get("name") == "status", "the slice executor must reach the registry boundary"
     live_run = str(result.progress.get("execution_run_id") or "")
     assert live_run, "run_to_completion must stamp a live execution run id"
