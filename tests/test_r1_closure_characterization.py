@@ -133,7 +133,7 @@ def test_b1_owner_budget_intersection_is_enforced(tmp_path, monkeypatch):
     core._plan = lambda objective, observation=None, **kwargs: plan
     mission = core.run_owner_mission(
         "check the workspace",
-        owner_token="stubbed-auth",
+        owner_session_token="stubbed-auth",
         run=False,
         scope_context={"owner_allowed_tools": ["status"], "forbidden_actions": []},
     )
@@ -161,7 +161,7 @@ def test_b1_resume_cannot_mint_authorization_from_model_plan(tmp_path, monkeypat
 
     core = AgentCore(router=object(), store=store)
     with pytest.raises(PermissionError):
-        core.resume_mission(mission.mission_id, owner_token="stubbed-auth", max_slices=0)
+        core.resume_mission(mission.mission_id, owner_session_token="stubbed-auth", max_slices=0)
     restored = store.load(mission.mission_id)
     assert restored.status is MissionStatus.AUTHORIZATION_BLOCKED
     assert not restored.authorization_snapshot
