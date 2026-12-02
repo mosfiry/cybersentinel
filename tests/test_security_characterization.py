@@ -432,7 +432,7 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
     plan = _plan()
     core = AgentCore(router=object(), store=MissionStore(Path(tmp_path) / "missions-core.sqlite3"))
     context = _owner_context(tmp_path, monkeypatch)
-    core._auth = lambda instruction, owner_token, request_id, owner_session_id, owner_challenge: (context, "policy-context")
+    core._auth = lambda instruction, owner_session_token, request_id: (context, "policy-context")
     core._plan = lambda objective, observation=None, **kwargs: plan
 
     client_scope = {
