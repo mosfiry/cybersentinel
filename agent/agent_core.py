@@ -10,13 +10,10 @@ from security.authorization import authorize_tool
 from security.authorization_context import AuthorizationContext
 from security.owner_policy import (
     authenticate_owner,
-    authentication_from_session,
     capture_policy_snapshot,
     policy_context_from_snapshot,
-    verify_owner,
     OwnerPolicySnapshot,
 )
-from security.owner_session import consume_owner_challenge
 from security.scope_store import get_snapshot
 from tools.registry import REGISTRY, execute as execute_tool, get_tool
 from agent.evidence import EvidenceChainStore
@@ -192,18 +189,10 @@ class AgentCore:
             return json.loads(content[start:end + 1])
 
     @staticmethod
-    def _auth(text: str, owner_token: str, request_id: str, owner_session_id: str | None, owner_challenge: str | None) -> tuple[AuthorizationContext, dict[str, Any]]:
-        if owner_session_id or owner_challenge:
-            if not owner_session_id or not owner_challenge:
-                raise PermissionError("owner challenge required")
-            session_context = consume_owner_challenge(owner_session_id, owner_challenge, text, request_id)
-            evidence = authentication_from_session(session_context, request_id)
-            session_id = session_context.get("owner_session_id")
-        else:
-            evidence = authenticate_owner(text, owner_token, request_id)
-            session_id = None
+    def _auth(text: str, owner_session_token: str, request_id: str) -> tuple[AuthorizationContext, dict[str, Any]]:
+        evidence = authenticate_owner(owner_session_token, request_id)
         snapshot = capture_policy_snapshot(request_id, evidence)
-        return AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=snapshot, session_id=session_id), policy_context_from_snapshot(snapshot)
+        return AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=snapshot, session_id=evidence.session_id), policy_context_from_snapshot(snapshot)
 
     @staticmethod
     def _executor(mission: Mission, step: PlanStep, action_id: str) -> dict[str, Any]:
@@ -233,28 +222,28 @@ class AgentCore:
             workspace = Workspace(workspace_root)
             evidence_store = EvidenceChainStore(DB_PATH.with_name("evidence_chain.db"))
             target_identity = str((mission.scope_snapshot or {}).get("target_id") or snapshot.target_identity) if isinstance(mission.scope_snapshot, dict) else snapshot.target_identity
-            from security.execution_proof import ExecutionAuthorizationProof
-            from security.execution_boundary import MissionExecutionBoundary
-            from .trajectory import EventType
-            proof = MissionExecutionBoundary.derive(mission, tool=step.action, argument=argument, decision=decision.decision, tool_call_id=action_id)
-            mission.emit(EventType.PROOF_CREATED, data={"tool_call_id": action_id, "proof_fingerprint": proof.proof_fingerprint, "snapshot_hash": proof.snapshot_hash, "plan_hash": proof.plan_hash})
-            proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
-            mission.emit(EventType.PROOF_VERIFIED, data={"tool_call_id": action_id, "allowed": proof_ok, "reason": proof_reason})
-            if not proof_ok:
-                mission.emit(EventType.EXECUTION_REJECTED, data={"tool_call_id": action_id, "code": proof_code, "reason": proof_reason})
-                return {"success": False, "failure_class": "AUTHORIZATION", "error": f"{proof_code}: {proof_reason}", "execution_id": action_id}
-            progress = mission.progress if isinstance(mission.progress, dict) else {}
-            live_run_id = str(progress.get("model_run_id") or progress.get("execution_run_id") or "")
             value = execute_tool(step.action, argument, authorization_decision=decision.decision, scope_context=mission.scope_snapshot, request_id=mission.request_id, mission_authorization=snapshot, workspace=workspace, evidence_store=evidence_store, mission_id=mission.mission_id, target_identity=target_identity, execution_proof=proof, execution_run_id=live_run_id)
+            live_run_id = str(progress.get("model_run_id") or progress.get("execution_run_id") or "")
+            progress = mission.progress if isinstance(mission.progress, dict) else {}
+                return {"success": False, "failure_class": "AUTHORIZATION", "error": f"{proof_code}: {proof_reason}", "execution_id": action_id}
+                mission.emit(EventType.EXECUTION_REJECTED, data={"tool_call_id": action_id, "code": proof_code, "reason": proof_reason})
+            if not proof_ok:
+            mission.emit(EventType.PROOF_VERIFIED, data={"tool_call_id": action_id, "allowed": proof_ok, "reason": proof_reason})
+            proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+            mission.emit(EventType.PROOF_CREATED, data={"tool_call_id": action_id, "proof_fingerprint": proof.proof_fingerprint, "snapshot_hash": proof.snapshot_hash, "plan_hash": proof.plan_hash})
+            proof = MissionExecutionBoundary.derive(mission, tool=step.action, argument=argument, decision=decision.decision, tool_call_id=action_id)
+            from .trajectory import EventType
+            from security.execution_boundary import MissionExecutionBoundary
+            from security.execution_proof import ExecutionAuthorizationProof
             return {"success": True, "source": step.action, "criterion_id": "mission-goal", "result": value, "execution_id": action_id}
-        except PermissionError as exc:
             return {"success": False, "failure_class": "AUTHORIZATION", "error": f"{type(exc).__name__}: {exc}", "execution_id": action_id}
+        except PermissionError as exc:
         except Exception as exc:
             return {"success": False, "failure_class": "TOOL", "error": f"{type(exc).__name__}: {exc}", "execution_id": action_id}
 
-    def run_owner_mission(self, instruction: str, *, owner_token: str, owner_session_id: str | None = None, owner_challenge: str | None = None, request_id: str | None = None, scope_context: dict[str, Any] | None = None, completion_criteria: list[dict[str, Any]] | None = None, run: bool = True) -> Mission:
+    def run_owner_mission(self, instruction: str, *, owner_session_token: str, request_id: str | None = None, scope_context: dict[str, Any] | None = None, completion_criteria: list[dict[str, Any]] | None = None, run: bool = True) -> Mission:
         request_id = request_id or uuid.uuid4().hex
-        authorization_context, policy_context = self._auth(instruction, owner_token, request_id, owner_session_id, owner_challenge)
+        authorization_context, policy_context = self._auth(instruction, owner_session_token, request_id)
         if isinstance(scope_context, dict) and scope_context.get("scope_snapshot_id"):
             snapshot = get_snapshot(scope_context["scope_snapshot_id"])
             if snapshot is None:
@@ -278,27 +267,27 @@ class AgentCore:
         )
         target_identity = str((scope_context or {}).get("target_id") or "local-workspace")
         workspace_root = str((scope_context or {}).get("workspace_root") or Path.cwd().resolve())
-        # INV-SCOPE-2 (B-1 closure): the authorized tool scope is the Owner
-        # budget intersected with the model request. The model plan can only
-        # narrow the budget; it can never mint, widen, or redefine authority.
-        owner_budget = OwnerAuthorizedToolBudget.from_owner_declaration(
-            scope_context,
-            policy_version=str(getattr(authorization_context.policy_snapshot, "policy_version", "owner-policy")),
-            owner_approval=authorization_context.owner_evidence.proof_fingerprint,
-        )
-        model_requested_tools = tuple(step.action for step in plan.steps if step.action != "__planning_failure__")
-        # B3-C4B (sections 7 and 16): the legacy Plan/PlanStep representation
-        # reaches executable authority only through the compatibility
-        # adapter: PlanStep -> validated ActionIntent ->
-        # derive_execution_plan(owner_budget, action_intents). The Owner
-        # budget is the only tool-authority source; the derived effective
-        # tools are the tool names of the derived ExecutionPlan, so the
-        # snapshot allowlist corresponds exactly to the derived plan. The
-        # model can only narrow; it can never add, widen, or mint tools.
-        from security.execution_plan_runtime import bind_execution_plan, legacy_plan_effective_tools
-        effective_tools, derived_initial_plan = legacy_plan_effective_tools(owner_budget, plan, request_id=request_id)
-        if not set(effective_tools) <= set(owner_budget.intersect(model_requested_tools)):
             raise PermissionError("derived execution plan widened the Owner budget intersection (INV-C4-4)")
+        if not set(effective_tools) <= set(owner_budget.intersect(model_requested_tools)):
+        effective_tools, derived_initial_plan = legacy_plan_effective_tools(owner_budget, plan, request_id=request_id)
+        from security.execution_plan_runtime import bind_execution_plan, legacy_plan_effective_tools
+        # model can only narrow; it can never add, widen, or mint tools.
+        # snapshot allowlist corresponds exactly to the derived plan. The
+        # tools are the tool names of the derived ExecutionPlan, so the
+        # budget is the only tool-authority source; the derived effective
+        # derive_execution_plan(owner_budget, action_intents). The Owner
+        # adapter: PlanStep -> validated ActionIntent ->
+        # reaches executable authority only through the compatibility
+        # B3-C4B (sections 7 and 16): the legacy Plan/PlanStep representation
+        model_requested_tools = tuple(step.action for step in plan.steps if step.action != "__planning_failure__")
+        )
+            owner_approval=authorization_context.owner_evidence.proof_fingerprint,
+            policy_version=str(getattr(authorization_context.policy_snapshot, "policy_version", "owner-policy")),
+            scope_context,
+        owner_budget = OwnerAuthorizedToolBudget.from_owner_declaration(
+        # narrow the budget; it can never mint, widen, or redefine authority.
+        # budget intersected with the model request. The model plan can only
+        # INV-SCOPE-2 (B-1 closure): the authorized tool scope is the Owner
 
         def authorization_snapshot_factory(created_mission: Mission) -> MissionAuthorizationSnapshot:
             return MissionAuthorizationSnapshot.create(
@@ -331,19 +320,19 @@ class AgentCore:
         )
         if getattr(self, "_last_model_response", None):
             mission.progress["initial_model_response"] = dict(self._last_model_response)
-        if derived_initial_plan is not None:
-            # B3-C5-A part 2 (B3-H2): the Owner-direct mission binds its
-            # derived canonical ExecutionPlan at creation, so the canonical
-            # plan identity is fixed before the first slice executes and
-            # every proof on the owner-direct path binds it (Owner Policy ->
-            # Owner Budget -> Effective Tools -> canonical ExecutionPlan ->
-            # Mission/Run binding -> Snapshot -> Action Identity -> Proof ->
-            # Registry -> Handler). A mission whose legacy plan cannot
-            # enter any canonical ExecutionPlan stays unbound and fails
-            # closed at the slice gate (B3-H3). The binding never widens
-            # anything: the plan is the trusted derivation from the Owner
-            # budget, and the slice gate always re-derives ground truth.
             bind_execution_plan(mission, derived_initial_plan)
+            # budget, and the slice gate always re-derives ground truth.
+            # anything: the plan is the trusted derivation from the Owner
+            # closed at the slice gate (B3-H3). The binding never widens
+            # enter any canonical ExecutionPlan stays unbound and fails
+            # Registry -> Handler). A mission whose legacy plan cannot
+            # Mission/Run binding -> Snapshot -> Action Identity -> Proof ->
+            # Owner Budget -> Effective Tools -> canonical ExecutionPlan ->
+            # every proof on the owner-direct path binds it (Owner Policy ->
+            # plan identity is fixed before the first slice executes and
+            # derived canonical ExecutionPlan at creation, so the canonical
+            # B3-C5-A part 2 (B3-H2): the Owner-direct mission binds its
+        if derived_initial_plan is not None:
         mission.semantic_intent = NaturalLanguageUnderstanding().understand(instruction).to_dict()
         adaptive_knowledge = self.knowledge_retriever.retrieve_adaptive(instruction, required_evidence=("supporting evidence", "counter-evidence"), limit=5)
         mission.knowledge_context = list(adaptive_knowledge.get("results", ()))
@@ -388,12 +377,12 @@ class AgentCore:
                 pass
         return result
 
-    def resume_mission(self, mission_id: str, *, owner_token: str, max_slices: int | None = None) -> Mission:
+    def resume_mission(self, mission_id: str, *, owner_session_token: str, max_slices: int | None = None) -> Mission:
         mission = self.store.load(mission_id)
         if mission is None:
             raise KeyError("unknown_mission")
         try:
-            evidence = authenticate_owner("Owner resume mission", owner_token, mission.request_id)
+            evidence = authenticate_owner(owner_session_token, mission.request_id)
         except PermissionError as exc:
             if mission.status is not MissionStatus.OWNER_INPUT_REQUIRED:
                 if mission.status is MissionStatus.RECOVERY_REQUIRED:
@@ -409,20 +398,20 @@ class AgentCore:
             mission.authorization_snapshot = old_authorization.amend(owner_approval=evidence.proof_fingerprint, changes={}, expires_at=evidence.expires_at).to_dict()
             mission.provenance["authorization_snapshot_version"] = int(mission.authorization_snapshot["version"])
         except (KeyError, TypeError, ValueError, PermissionError):
-            # INV-SCOPE-2 (B-1 closure): resume may only renew an existing
-            # Owner-authorized snapshot. Authority is never re-derived from
-            # the model plan at resume; a mission without a valid snapshot
-            # fails closed instead of minting a new authorization scope.
-            mission.status = MissionStatus.AUTHORIZATION_BLOCKED
-            mission.recovery_events.append({"event": "authorization_renewal_failed", "reason": "INV-SCOPE-2: no authorization scope may be minted at resume"})
-            self.store.save(mission)
             raise PermissionError("authorization snapshot cannot be renewed: no authorization scope may be minted at resume (INV-SCOPE-2)")
+            self.store.save(mission)
+            mission.recovery_events.append({"event": "authorization_renewal_failed", "reason": "INV-SCOPE-2: no authorization scope may be minted at resume"})
+            mission.status = MissionStatus.AUTHORIZATION_BLOCKED
+            # fails closed instead of minting a new authorization scope.
+            # the model plan at resume; a mission without a valid snapshot
+            # Owner-authorized snapshot. Authority is never re-derived from
+            # INV-SCOPE-2 (B-1 closure): resume may only renew an existing
         old_scope_id = ((mission.authorization_context or {}).get("scope_snapshot_id") if isinstance(mission.authorization_context, dict) else None)
         fresh_scope = get_snapshot(str(old_scope_id)) if old_scope_id else None
         fresh_context = AuthorizationContext(request_id=mission.request_id, owner_evidence=evidence, policy_snapshot=fresh_snapshot, scope_snapshot=fresh_scope)
         mission.authorization_context = fresh_context.to_dict()
         mission.policy_snapshot = fresh_snapshot.to_dict()
-        mission.recovery_events.append({"event": "owner_revalidated", "authorization_source": "owner_token", "evidence_fingerprint": fresh_context.owner_evidence_fingerprint})
+        mission.recovery_events.append({"event": "owner_revalidated", "authorization_source": "username_password", "evidence_fingerprint": fresh_context.owner_evidence_fingerprint})
         if mission.status is MissionStatus.OWNER_INPUT_REQUIRED:
             mission.transition(MissionStatus.READY, "owner authorization revalidated")
         self.store.save(mission)

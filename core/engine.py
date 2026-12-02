@@ -11,10 +11,9 @@ from agent.evidence import observed
 from security.authorization import authorize_plan, public_plan
 from security.authorization_context import AuthorizationContext
 from security.owner_policy import (
-    authenticate_owner, authentication_from_session, capture_policy_snapshot,
+    authenticate_owner, capture_policy_snapshot,
     set_current_owner_instruction, load_state, load_policy, authority_snapshot, policy_context_from_snapshot,
 )
-from security.owner_session import consume_owner_challenge
 from security.scope_store import get_snapshot
 from security.execution_boundary import OwnerDirectBoundary
 from .version import PRODUCT_NAME, VERSION
@@ -52,11 +51,11 @@ def status():
     }
 
 
-def execute(tool: str, argument: str | None = None, *, authorization_decision=None, scope_context: dict | None = None, request_id: str | None = None, execution_proof=None):
     return execute_tool(tool, argument, authorization_decision=authorization_decision, scope_context=scope_context, request_id=request_id, execution_proof=execution_proof)
+def execute(tool: str, argument: str | None = None, *, authorization_decision=None, scope_context: dict | None = None, request_id: str | None = None, execution_proof=None):
 
 
-def _handle_once(text, source="web", presented_token=None, owner_token=None, request_id=None, owner_session_id=None, owner_challenge=None, scope_context=None):
+def _handle_once(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
     request_id = request_id or uuid.uuid4().hex
     lifecycle = begin_lifecycle(request_id, source)
     if lifecycle.status == "completed":
@@ -74,25 +73,17 @@ def _handle_once(text, source="web", presented_token=None, owner_token=None, req
         "authentication_method": "none",
         "authenticated_at": None,
     }
-    if owner_session_id or owner_challenge:
-        try:
-            auth_context = consume_owner_challenge(owner_session_id, owner_challenge, text, request_id)
-            auth_evidence = authentication_from_session(auth_context, request_id)
-            owner_ok, owner_reason = True, "owner-session-challenge"
-        except PermissionError as exc:
-            owner_reason = str(exc)
-    else:
-        try:
-            auth_evidence = authenticate_owner(text, owner_token, request_id)
-            owner_ok, owner_reason = True, "owner-authenticated"
-            auth_context = {
-                "owner_authenticated": True,
-                "owner_session_id": None,
-                "authentication_method": "owner_token",
-                "authenticated_at": auth_evidence.authenticated_at,
-            }
-        except PermissionError as exc:
-            owner_reason = str(exc)
+    try:
+        auth_evidence = authenticate_owner(owner_session_token, request_id)
+        owner_ok, owner_reason = True, "owner-authenticated"
+        auth_context = {
+            "owner_authenticated": True,
+            "owner_session_id": auth_evidence.session_id,
+            "authentication_method": "username_password",
+            "authenticated_at": auth_evidence.authenticated_at,
+        }
+    except PermissionError as exc:
+        owner_reason = str(exc)
     auth_event = add_event("auth", "Owner authentication", owner_reason, source, "info" if owner_ok else "warning", owner_ok, {"request_id": request_id, "decision": "allow" if owner_ok else "deny"})
     if not owner_ok:
         response = {"ok": False, "decision": "deny", "request_id": request_id, "answer": "مصادقة المالك مطلوبة.", "plan": [], "results": [], "lifecycle": "completed"}
@@ -177,21 +168,21 @@ def _handle_once(text, source="web", presented_token=None, owner_token=None, req
             continue
         try:
             decision_for_tool = next((item for item in plan_result.decisions if item.allowed and item.tool == name and item.request_id == request_id), None)
-            # Owner-direct is an explicit execution class: the proof can only be
-            # derived from the typed AuthorizationDecision that already
-            # authorized this exact tool call. Without a decision there is no
-            # authorization to derive evidence from and the registry rejects.
-            proof = None
-            if decision_for_tool is not None:
-                proof = OwnerDirectBoundary.derive(
-                    tool=name,
-                    argument=argument,
-                    decision=decision_for_tool,
-                    request_id=request_id,
-                    tool_call_id=f"{request_id}:{final_plan_hash}:{name}",
-                    scope_context=scope_context if isinstance(scope_context, dict) else None,
-                )
             result = execute(name, argument, authorization_decision=decision_for_tool, scope_context=scope_context, request_id=request_id, execution_proof=proof)
+                )
+                    scope_context=scope_context if isinstance(scope_context, dict) else None,
+                    tool_call_id=f"{request_id}:{final_plan_hash}:{name}",
+                    request_id=request_id,
+                    decision=decision_for_tool,
+                    argument=argument,
+                    tool=name,
+                proof = OwnerDirectBoundary.derive(
+            if decision_for_tool is not None:
+            proof = None
+            # authorization to derive evidence from and the registry rejects.
+            # authorized this exact tool call. Without a decision there is no
+            # derived from the typed AuthorizationDecision that already
+            # Owner-direct is an explicit execution class: the proof can only be
             if name == "red_team_assess" and isinstance(result, dict):
                 result["critic"] = critique(result).to_dict()
                 save_reasoning_memory(request_id, result, result["critic"])
@@ -243,10 +234,10 @@ def _handle_once(text, source="web", presented_token=None, owner_token=None, req
     return response
 
 
-def handle(text, source="web", presented_token=None, owner_token=None, request_id=None, owner_session_id=None, owner_challenge=None, scope_context=None):
+def handle(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
     request_id = request_id or uuid.uuid4().hex
     try:
-        return _handle_once(text, source, presented_token, owner_token, request_id, owner_session_id, owner_challenge, scope_context)
+        return _handle_once(text, source, owner_session_token, request_id, scope_context)
     except Exception as exc:
         error = str(exc)[:500]
         current = get_lifecycle(request_id)
