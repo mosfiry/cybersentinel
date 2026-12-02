@@ -215,19 +215,19 @@ class AgentLoop:
             name = parsed["name"]
             arguments = parsed.get("arguments") or {}
             argument = arguments.get("query") if isinstance(arguments, dict) else arguments
-                result = {"ok": False, "error": reason}
-            if not valid:
-                valid, reason = False, "unknown tool argument"
-            if isinstance(arguments, dict) and set(arguments) - {"query"}:
-                valid, reason = spec.validate(argument)
-            else:
-                valid, reason = False, "unknown tool"
-            if spec is None:
-            spec = get_tool(name)
-            # executor / core engine boundary.
-            # grants nothing; real Owner authorization is enforced by the typed
-            # exist and its argument must be structurally valid. This preflight
             # Structural preflight only (INV-AUTH-3): the proposed tool must
+            # exist and its argument must be structurally valid. This preflight
+            # grants nothing; real Owner authorization is enforced by the typed
+            # executor / core engine boundary.
+            spec = get_tool(name)
+            if spec is None:
+                valid, reason = False, "unknown tool"
+            else:
+                valid, reason = spec.validate(argument)
+            if isinstance(arguments, dict) and set(arguments) - {"query"}:
+                valid, reason = False, "unknown tool argument"
+            if not valid:
+                result = {"ok": False, "error": reason}
                 activity.append({
                     "step": step,
                     "type": "tool_call",
