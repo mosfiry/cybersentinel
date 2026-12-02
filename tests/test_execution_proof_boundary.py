@@ -403,7 +403,6 @@ def test_parallel_proposals_each_carry_their_own_proof(tmp_path, monkeypatch):
     # (asserted by the tool-continuity battery), so index by tool name.
     assert {call[0] for call in calls} == {"status", "search"}
     assert len(calls) == 2
-    proofs = {name: call[2].get("execution_proof") for name, _arg, call_kwargs in calls for name in [call_kwargs.get("_tool_name", name)]}
     proofs = {call[0]: call[2].get("execution_proof") for call in calls}
     assert all(isinstance(proof, ExecutionAuthorizationProof) for proof in proofs.values())
     assert proofs["status"].tool_call_id != proofs["search"].tool_call_id
