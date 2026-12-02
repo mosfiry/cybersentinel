@@ -12,6 +12,7 @@ from security.authorization import authorize_plan, public_plan
 from security.authorization_context import AuthorizationContext
 from security.owner_policy import (
     authenticate_owner, capture_policy_snapshot,
+    authenticate_owner, capture_policy_snapshot,
     set_current_owner_instruction, load_state, load_policy, authority_snapshot, policy_context_from_snapshot,
 )
 from security.scope_store import get_snapshot
@@ -56,6 +57,7 @@ def execute(tool: str, argument: str | None = None, *, authorization_decision=No
 
 
 def _handle_once(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
+def _handle_once(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
     request_id = request_id or uuid.uuid4().hex
     lifecycle = begin_lifecycle(request_id, source)
     if lifecycle.status == "completed":
@@ -73,6 +75,17 @@ def _handle_once(text, source="web", owner_session_token=None, request_id=None, 
         "authentication_method": "none",
         "authenticated_at": None,
     }
+    try:
+        auth_evidence = authenticate_owner(owner_session_token, request_id)
+        owner_ok, owner_reason = True, "owner-authenticated"
+        auth_context = {
+            "owner_authenticated": True,
+            "owner_session_id": auth_evidence.session_id,
+            "authentication_method": "username_password",
+            "authenticated_at": auth_evidence.authenticated_at,
+        }
+    except PermissionError as exc:
+        owner_reason = str(exc)
     try:
         auth_evidence = authenticate_owner(owner_session_token, request_id)
         owner_ok, owner_reason = True, "owner-authenticated"
@@ -235,8 +248,10 @@ def _handle_once(text, source="web", owner_session_token=None, request_id=None, 
 
 
 def handle(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
+def handle(text, source="web", owner_session_token=None, request_id=None, scope_context=None):
     request_id = request_id or uuid.uuid4().hex
     try:
+        return _handle_once(text, source, owner_session_token, request_id, scope_context)
         return _handle_once(text, source, owner_session_token, request_id, scope_context)
     except Exception as exc:
         error = str(exc)[:500]
