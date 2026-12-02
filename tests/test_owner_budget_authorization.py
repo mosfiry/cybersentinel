@@ -181,7 +181,7 @@ def test_b1_8_resume_reuses_documented_authorization_state(tmp_path, monkeypatch
 
     core, mission = _core(tmp_path, monkeypatch, ("status",), scope_context={"owner_allowed_tools": ["status"]}, request_id="req-b1-8")
     store = core.store
-    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda text, token, request_id: owner_policy._issue_evidence("username_password", request_id, "proof"))
+    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda token, request_id: owner_policy._issue_evidence("username_password", request_id, "proof"))
     monkeypatch.setattr(agent_core_module, "get_snapshot", lambda snapshot_id: None)
 
     class _StubRuntime:
