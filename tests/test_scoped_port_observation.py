@@ -38,6 +38,7 @@ from runtime_authorization import make_test_authorization_context, make_test_sna
 import security.owner_policy as owner_policy
 import security.scope_store as scope_store
 from security.scope_store import init_scope_store, save_snapshot
+from owner_session_testutils import allow_owner_sessions
 
 from agent.mission import MissionStore
 from agent.mission_runtime import MissionRuntime
@@ -281,18 +282,18 @@ def _scope_snapshot(asset_ports=None):
 def saved_scope_snapshot(tmp_path, monkeypatch):
     """Persist the typed ScopeSnapshot through the REAL owner scope store."""
     monkeypatch.setattr(scope_store, "SCOPE_DB_PATH", Path(tmp_path) / "scope.sqlite3")
-    monkeypatch.setattr(owner_policy, "OWNER_TOKEN", "bridge-owner")
+    allow_owner_sessions(monkeypatch, "bridge-owner")
     init_scope_store()
-    return save_snapshot(_scope_snapshot(), owner_token="bridge-owner")
+    return save_snapshot(_scope_snapshot(), owner_session_token="bridge-owner")
 
 
 @pytest.fixture
 def saved_port_scoped_snapshot(tmp_path, monkeypatch):
     """A snapshot whose in-scope asset authorizes ONLY port 443."""
     monkeypatch.setattr(scope_store, "SCOPE_DB_PATH", Path(tmp_path) / "scope.sqlite3")
-    monkeypatch.setattr(owner_policy, "OWNER_TOKEN", "bridge-owner")
+    allow_owner_sessions(monkeypatch, "bridge-owner")
     init_scope_store()
-    return save_snapshot(_scope_snapshot(asset_ports=(443,)), owner_token="bridge-owner")
+    return save_snapshot(_scope_snapshot(asset_ports=(443,)), owner_session_token="bridge-owner")
 
 
 @pytest.fixture
