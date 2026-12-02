@@ -6,22 +6,12 @@ verify_owner / owner-challenge token exchange, and the magic "Owner" phrase
 never authenticate anyone; the password is stored only as a memory-hard
 (scrypt) verifier.
 
-AUDIT FINDING (session 54, 2026-11-30): the security/b3-four-layer-intent
-engineering branch still carries the PRE-migration authentication tree. The
-migration was merged to main in PR #20, but this branch was never refreshed
-onto it: security/owner_password.py does not exist here, and the legacy
-mechanism is functionally live (security/owner_policy.py defines
-OWNER_TOKEN/require_owner_token/owner_phrase + verify_owner;
-security/owner_session.py carries owner-challenge; agent/agent_core.py
-imports verify_owner and authenticates with owner_token). Earlier
-verification sessions relied on GitHub code search, which indexes the
-default branch, and therefore misreported this branch as clean.
-
-These tests encode the audit so it cannot regress silently: the walk tests
-are strict xfail with the finding as the reason. The moment the branch is
-refreshed onto the migrated main tree, they start XPASSING and strict=True
-turns that into a CI failure — forcing the checkpoint (and the finding) to
-be closed out in the same change.
+AUDIT FINDING (session 54, 2026-11-30): this branch carried the PRE-migration
+authentication tree while the migration was already merged to main in PR #20.
+RESOLUTION (session 55, 2026-12-01): the branch was refreshed onto the migrated
+main tree (normal merge, conflicts resolved in favor of the exclusive
+username+password Owner authentication). The strict xfails that encoded the
+finding were removed; the walks below are now hard, always-on guarantees.
 """
 from __future__ import annotations
 
@@ -47,18 +37,10 @@ LEGACY_AUTH_SYMBOLS = (
     "X-CyberSentinel-Owner-Token",
 )
 
-# The documented audit finding: this branch predates the owner-password
-# migration merged to main in PR #20.
-BRANCH_PREDATES_OWNER_PASSWORD_MIGRATION = (
-    "security/b3-four-layer-intent still carries the pre-migration auth tree "
-    "(legacy OWNER_TOKEN/verify_owner/owner-challenge functionally live; "
-    "security/owner_password.py absent). Refresh the branch onto the migrated "
-    "main (PR #20), then remove these xfail marks and keep the walk green."
-)
-
-xfail_predates_migration = pytest.mark.xfail(
-    strict=True, reason=BRANCH_PREDATES_OWNER_PASSWORD_MIGRATION
-)
+# The 2026-11-30 audit finding (branch predating the PR #20 owner-password
+# migration) was closed on 2026-12-01: the branch now carries the migrated
+# username+password-only authentication tree, and these walks are enforced
+# unconditionally (no xfail).
 
 
 def _iter_production_python_files():
@@ -70,7 +52,6 @@ def _iter_production_python_files():
         yield rel, path.relative_to(REPO_ROOT), path.read_text(encoding="utf-8", errors="replace")
 
 
-@xfail_predates_migration
 def test_no_legacy_auth_symbol_in_any_production_module():
     violations = []
     for _path, rel, text in _iter_production_python_files():
@@ -83,7 +64,6 @@ def test_no_legacy_auth_symbol_in_any_production_module():
     )
 
 
-@xfail_predates_migration
 def test_no_legacy_auth_symbol_in_workflows_or_env_examples():
     violations = []
     for pattern in (".github/workflows/*.yml", ".env.example", ".env.agent.example"):
@@ -96,9 +76,9 @@ def test_no_legacy_auth_symbol_in_workflows_or_env_examples():
 
 
 def test_audit_finding_is_recorded_in_this_module():
-    # the finding must stay machine-readable: the module itself carries the
-    # documented reason, and the xfail marks must remain strict.
+    # the finding and its resolution must stay machine-readable in this module
     source = Path(__file__).read_text(encoding="utf-8")
-    assert "strict=True" in source
     assert "PR #20" in source
-    assert "security/owner_password.py absent" in source
+    assert "RESOLUTION (session 55, 2026-12-01)" in source
+    assert "@xfail_predates_migration" not in source
+    assert "xfail(" not in source
