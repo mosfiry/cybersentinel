@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from owner_session_testutils import allow_owner_sessions
+
 import security.owner_policy as owner_policy
 from agent.agent_core import AgentCore
 from agent.mission import MissionStatus, MissionStore
@@ -50,7 +52,7 @@ class MissionProvider:
 
 @pytest.fixture
 def mission_env(tmp_path, monkeypatch):
-    monkeypatch.setattr(owner_policy, "OWNER_TOKEN", "valid-owner")
+    allow_owner_sessions(monkeypatch, "valid-owner")
     return tmp_path
 
 
@@ -61,7 +63,7 @@ def _core(tmp_path, provider):
 def _bound_mission(mission_env):
     provider = MissionProvider([ProviderResponse(tool_calls=[ToolCall("status", {}, "c1")])])
     core = _core(mission_env, provider)
-    return core.run_owner_mission("Investigate system status", owner_token="valid-owner", run=False)
+    return core.run_owner_mission("Investigate system status", owner_session_token="valid-owner", run=False)
 
 
 def test_owner_direct_mission_binds_canonical_execution_plan_at_creation(mission_env):
@@ -117,7 +119,7 @@ def test_owner_direct_stored_plan_tamper_cannot_widen_authority(mission_env):
 def test_owner_direct_unknown_tool_plan_stays_unbound_and_fails_closed(mission_env):
     provider = MissionProvider([ProviderResponse(tool_calls=[ToolCall("not_a_registered_tool", {}, "c1")])])
     core = _core(mission_env, provider)
-    mission = core.run_owner_mission("Investigate something", owner_token="valid-owner", run=False)
+    mission = core.run_owner_mission("Investigate something", owner_session_token="valid-owner", run=False)
     # B3-H3: a legacy plan that cannot enter any canonical ExecutionPlan
     # leaves the mission unbound; nothing is minted to keep execution alive
     assert not mission.progress.get("execution_plan")
