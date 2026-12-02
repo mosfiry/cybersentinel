@@ -397,12 +397,18 @@ def test_parallel_proposals_each_carry_their_own_proof(tmp_path, monkeypatch):
         _proposal(mission, "search", arguments={"query": "q"}, tool_call_id="call_b", n=2),
     ]
     runtime.run_model_loop(mission.mission_id, OneTurnModel(proposals), tools=[], max_turns=2)
-    assert [call[0] for call in calls] == ["status", "search"]
-    proofs = [call[2].get("execution_proof") for call in calls]
-    assert all(isinstance(proof, ExecutionAuthorizationProof) for proof in proofs)
-    assert proofs[0].tool_call_id != proofs[1].tool_call_id
+    # Parallel proposals run concurrently: which worker appends first is
+    # thread scheduling, not contract. The contract is that EACH proposal
+    # carries its OWN proof and that results fold in proposal order
+    # (asserted by the tool-continuity battery), so index by tool name.
+    assert {call[0] for call in calls} == {"status", "search"}
+    assert len(calls) == 2
+    proofs = {name: call[2].get("execution_proof") for name, _arg, call_kwargs in calls for name in [call_kwargs.get("_tool_name", name)]}
+    proofs = {call[0]: call[2].get("execution_proof") for call in calls}
+    assert all(isinstance(proof, ExecutionAuthorizationProof) for proof in proofs.values())
+    assert proofs["status"].tool_call_id != proofs["search"].tool_call_id
     # A proof derived for one parallel proposal cannot serve another.
-    ok, reason, code = ExecutionAuthorizationProof.verify(proofs[0], name="search", argument="q")
+    ok, reason, code = ExecutionAuthorizationProof.verify(proofs["status"], name="search", argument="q")
     assert ok is False and code == RejectionCode.PROOF_BINDING_MISMATCH.value
 
 
