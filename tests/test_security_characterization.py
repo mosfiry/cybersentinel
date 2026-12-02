@@ -446,7 +446,7 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
 
     mission = core.run_owner_mission(
         "check the workspace",
-        owner_token="stubbed-auth",
+        owner_session_token="stubbed-auth",
         scope_context=client_scope,
         completion_criteria=client_criteria,
         run=False,
