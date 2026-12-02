@@ -91,6 +91,6 @@ def test_agent_028_model_tool_proposal_cannot_authorize(mission_env):
     # validation during canonical ExecutionPlan derivation (INV-C4-2), so
     # the mission is durably blocked instead of silently ignoring the
     # forged field. No Owner authority is ever granted by model output.
-    assert mission.status in {MissionStatus.GOAL_COMPLETED, MissionStatus.FAILED_RETRY_EXHAUSTED, MissionStatus.AUTHORIZATION_BLOCKED}
     mission = core.run_owner_mission("Check status", owner_session_token="valid-owner")
+    assert mission.status in {MissionStatus.GOAL_COMPLETED, MissionStatus.FAILED_RETRY_EXHAUSTED, MissionStatus.AUTHORIZATION_BLOCKED}
     assert mission.authorization_context is not None
