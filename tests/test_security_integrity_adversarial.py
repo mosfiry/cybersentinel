@@ -63,6 +63,23 @@ def test_authorization_decision_expires_with_owner_evidence():
     assert not expired.is_valid_for("status", None, "expiry-decision")
 
 
+def test_authorization_decision_expires_with_owner_evidence():
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+    import hashlib
+    import hmac
+    import security.authorization_context as authorization_context
+
+    evidence = owner_policy._issue_evidence("username_password", "expiry-decision", "proof")
+    context = AuthorizationContext("expiry-decision", evidence, owner_policy.capture_policy_snapshot("expiry-decision", evidence))
+    decision = authorize_tool(["status", None], context=context).decision
+    expired = replace(decision, expires_at=(datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat())
+    signature = hmac.new(authorization_context._DECISION_SECRET, expired._signed_payload().encode("utf-8"), hashlib.sha256).hexdigest()
+    expired = replace(expired, decision_signature=signature)
+
+    assert not expired.is_valid_for("status", None, "expiry-decision")
+
+
 def test_authorization_decision_is_bound_to_request_identity():
     evidence = owner_policy._issue_evidence("username_password", "mission-1", "test-proof")
     context = AuthorizationContext("mission-1", evidence, owner_policy.capture_policy_snapshot("mission-1", evidence))

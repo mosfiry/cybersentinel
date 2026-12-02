@@ -109,6 +109,130 @@ def test_queue_worker_and_restart_recovery(tmp_path):
     assert result.state is WorkerMissionState.COMPLETED
 
 
+def test_reenqueue_clears_stale_lease_and_error(tmp_path):
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-requeued", available_at="2026-01-01T00:00:00+00:00")
+    queue.claim_next(now="2026-01-01T00:00:00+00:00", worker_id="old-worker", lease_seconds=3600)
+    queue.update("mission-requeued", WorkerMissionState.EXECUTING, error="old failure", worker_id="old-worker")
+
+    requeued = queue.enqueue("mission-requeued", available_at="2026-01-01T00:01:00+00:00")
+    assert requeued.state is WorkerMissionState.QUEUED
+    assert requeued.last_error == ""
+    assert requeued.lease_owner is None
+    assert requeued.lease_expires_at is None
+
+    reclaimed = queue.claim_next(now="2026-01-01T00:01:00+00:00", worker_id="new-worker")
+    assert reclaimed is not None
+    assert reclaimed.lease_owner == "new-worker"
+
+
+def test_concurrent_workers_claim_a_mission_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-once", available_at="2026-01-01T00:00:00+00:00")
+
+    def claim(worker_id):
+        return queue.claim_next(now="2026-01-01T00:00:00+00:00", worker_id=worker_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(claim, ("worker-a", "worker-b")))
+
+    successful = [item for item in claims if item is not None]
+    assert len(successful) == 1
+    assert queue.get("mission-once").attempts == 1
+
+
+def test_worker_does_not_mark_mission_failed_after_lease_takeover(tmp_path):
+    import sqlite3
+
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-taken-over", available_at="2026-01-01T00:00:00+00:00")
+
+    class Runtime:
+        def run_to_completion(self, mission_id, max_slices=None, heartbeat=None):
+            with sqlite3.connect(queue.db_path) as db:
+                db.execute("UPDATE mission_queue SET lease_owner=? WHERE mission_id=?", ("replacement-worker", mission_id))
+            heartbeat()
+
+    result = MissionWorker(queue, lambda: Runtime(), worker_id="stale-worker").run_once(now="2026-01-01T00:00:00+00:00")
+    assert result.state is WorkerMissionState.EXECUTING
+    assert result.lease_owner == "replacement-worker"
+    assert result.last_error == ""
+
+
+def test_worker_does_not_overwrite_requeued_mission_after_handler_lease_expiry(tmp_path):
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-expired-handler", available_at="2026-01-01T00:00:00+00:00")
+
+    class Mission:
+        status = MissionStatus.GOAL_COMPLETED
+        evidence = [{"criterion_id": "done"}]
+        error = ""
+
+    class Runtime:
+        def run_to_completion(self, mission_id, max_slices=None, heartbeat=None):
+            queue.recover_expired(now="2026-01-01T00:01:01+00:00")
+            return Mission()
+
+    result = MissionWorker(queue, lambda: Runtime(), worker_id="expired-worker", lease_seconds=60).run_once(now="2026-01-01T00:00:00+00:00")
+    assert result.state is WorkerMissionState.QUEUED
+    assert result.last_error == "worker lease expired"
+
+
+def test_worker_records_runtime_permission_error_as_failure(tmp_path):
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-auth-error", available_at="2026-01-01T00:00:00+00:00")
+
+    class Runtime:
+        def run_to_completion(self, mission_id, max_slices=None, heartbeat=None):
+            raise PermissionError("authorization denied")
+
+    result = MissionWorker(queue, lambda: Runtime(), worker_id="worker").run_once(now="2026-01-01T00:00:00+00:00")
+    assert result.state is WorkerMissionState.FAILED
+    assert result.last_error == "PermissionError: authorization denied"
+
+
+def test_worker_lease_duration_is_configurable_and_validated(tmp_path):
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-lease-config", available_at="2026-01-01T00:00:00+00:00")
+
+    class Mission:
+        status = MissionStatus.GOAL_COMPLETED
+        evidence = [{"criterion_id": "done"}]
+        error = ""
+
+    class Runtime:
+        def run_to_completion(self, mission_id, max_slices=None, heartbeat=None):
+            item = queue.get(mission_id)
+            assert item.lease_expires_at == "2026-01-01T00:00:17+00:00"
+            return Mission()
+
+    with pytest.raises(ValueError, match="lease_seconds"):
+        MissionWorker(queue, lambda: Runtime(), lease_seconds=0)
+    result = MissionWorker(queue, lambda: Runtime(), lease_seconds=17).run_once(now="2026-01-01T00:00:00+00:00")
+    assert result.state is WorkerMissionState.COMPLETED
+
+
+def test_worker_preserves_recovery_required_for_reconciliation(tmp_path):
+    queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
+    queue.enqueue("mission-recovery", available_at="2026-01-01T00:00:00+00:00")
+
+    class Mission:
+        status = MissionStatus.RECOVERY_REQUIRED
+        evidence = []
+        error = "in-flight tool outcome is unknown"
+
+    class Runtime:
+        def run_to_completion(self, mission_id, max_slices=None):
+            assert mission_id == "mission-recovery"
+            return Mission()
+
+    result = MissionWorker(queue, lambda: Runtime()).run_once(now="2026-01-01T00:00:00+00:00")
+    assert result.state is WorkerMissionState.WAITING_FOR_TOOL
+    assert result.last_error == "in-flight tool outcome is unknown"
+
+
 def test_scheduler_supports_one_time_and_recurring_dispatch(tmp_path):
     queue = MissionQueue(Path(tmp_path) / "queue.sqlite3")
     scheduler = MissionScheduler(Path(tmp_path) / "scheduler.sqlite3", queue)

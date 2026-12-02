@@ -29,6 +29,13 @@ class WorkerMissionState(str, Enum):
     SCHEDULED = "scheduled"
 
 
+class LeaseLostError(PermissionError):
+    """Raised when a worker heartbeat no longer owns the queue lease."""
+
+
+DEFAULT_WORKER_LEASE_SECONDS = 120
+
+
 @dataclass(frozen=True)
 class QueueItem:
     mission_id: str
@@ -59,7 +66,7 @@ class MissionQueue:
             raise ValueError("mission_id required")
         available = available_at or datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.db_path) as db:
-            db.execute("INSERT INTO mission_queue(mission_id,state,attempts,available_at,claimed_at,last_error) VALUES(?,?,?,?,NULL,'') ON CONFLICT(mission_id) DO UPDATE SET state=excluded.state,available_at=excluded.available_at,claimed_at=NULL", (mission_id, state.value, 0, available))
+            db.execute("INSERT INTO mission_queue(mission_id,state,attempts,available_at,claimed_at,last_error) VALUES(?,?,?,?,NULL,'') ON CONFLICT(mission_id) DO UPDATE SET state=excluded.state,available_at=excluded.available_at,claimed_at=NULL,last_error='',lease_owner=NULL,lease_expires_at=NULL", (mission_id, state.value, 0, available))
         return self.get(mission_id)
 
     def get(self, mission_id: str) -> QueueItem:
@@ -90,7 +97,7 @@ class MissionQueue:
                 else:
                     updated = db.execute("UPDATE mission_queue SET state=?, available_at=COALESCE(?,available_at), last_error=? WHERE mission_id=? AND lease_owner=?", (state.value, available_at, error, mission_id, worker_id))
                 if updated.rowcount != 1:
-                    raise PermissionError("worker lease is not owned")
+                    raise LeaseLostError("worker lease is not owned")
             else:
                 db.execute("UPDATE mission_queue SET state=?, available_at=COALESCE(?,available_at), last_error=?, claimed_at=CASE WHEN ? IN ('completed','failed','cancelled','needs_input','partial_success') THEN NULL ELSE claimed_at END, lease_owner=CASE WHEN ? IN ('completed','failed','cancelled','needs_input','partial_success') THEN NULL ELSE lease_owner END, lease_expires_at=CASE WHEN ? IN ('completed','failed','cancelled','needs_input','partial_success') THEN NULL ELSE lease_expires_at END WHERE mission_id=?", (state.value, available_at, error, state.value, state.value, state.value, mission_id))
         return self.get(mission_id)
@@ -101,7 +108,7 @@ class MissionQueue:
         with sqlite3.connect(self.db_path) as db:
             updated = db.execute("UPDATE mission_queue SET lease_expires_at=? WHERE mission_id=? AND state=? AND lease_owner=?", (expiry, mission_id, WorkerMissionState.EXECUTING.value, worker_id))
             if updated.rowcount != 1:
-                raise PermissionError("worker lease is not owned")
+                raise LeaseLostError("worker lease is not owned")
         return self.get(mission_id)
 
     def recover_expired(self, *, now: str | None = None) -> list[QueueItem]:
@@ -132,10 +139,13 @@ class MissionQueue:
 class MissionWorker:
     """Single-step worker adapter; a supervisor may call run_once repeatedly."""
 
-    def __init__(self, queue: MissionQueue, runtime_factory: Callable[[], Any], *, worker_id: str = "worker"):
+    def __init__(self, queue: MissionQueue, runtime_factory: Callable[[], Any], *, worker_id: str = "worker", lease_seconds: int = DEFAULT_WORKER_LEASE_SECONDS):
+        if lease_seconds <= 0:
+            raise ValueError("lease_seconds must be positive")
         self.queue = queue
         self.runtime_factory = runtime_factory
         self.worker_id = worker_id
+        self.lease_seconds = lease_seconds
 
     def enqueue(self, mission_id: str) -> QueueItem:
         return self.queue.enqueue(mission_id)
@@ -144,29 +154,39 @@ class MissionWorker:
         return self.queue.recover_after_restart()
 
     def run_once(self, *, now: str | None = None, max_slices: int | None = None) -> QueueItem | None:
-        item = self.queue.claim_next(now=now, worker_id=self.worker_id)
+        item = self.queue.claim_next(now=now, worker_id=self.worker_id, lease_seconds=self.lease_seconds)
         if item is None:
             return None
         runtime = self.runtime_factory()
         try:
             try:
-                mission = runtime.run_to_completion(item.mission_id, max_slices=max_slices, heartbeat=lambda: self.queue.heartbeat(item.mission_id, worker_id=self.worker_id))
+                mission = runtime.run_to_completion(item.mission_id, max_slices=max_slices, heartbeat=lambda: self.queue.heartbeat(item.mission_id, worker_id=self.worker_id, lease_seconds=self.lease_seconds))
             except TypeError as exc:
                 if "heartbeat" not in str(exc):
                     raise
                 mission = runtime.run_to_completion(item.mission_id, max_slices=max_slices)
+        except LeaseLostError:
+            # A lease may be reclaimed while this worker is between slices. The
+            # stale worker must not overwrite the queue outcome or report FAILED.
+            return self.queue.get(item.mission_id)
         except Exception as exc:
             return self.queue.update(item.mission_id, WorkerMissionState.FAILED, error=f"{type(exc).__name__}: {exc}", worker_id=self.worker_id)
         state = {
             MissionStatus.GOAL_COMPLETED: WorkerMissionState.COMPLETED,
             MissionStatus.OWNER_INPUT_REQUIRED: WorkerMissionState.NEEDS_INPUT,
             MissionStatus.AUTHORIZATION_BLOCKED: WorkerMissionState.FAILED,
+            MissionStatus.RECOVERY_REQUIRED: WorkerMissionState.WAITING_FOR_TOOL,
             MissionStatus.CANCELLED: WorkerMissionState.CANCELLED,
             MissionStatus.FAILED_RETRY_EXHAUSTED: WorkerMissionState.FAILED,
             MissionStatus.SCOPE_BLOCKED: WorkerMissionState.FAILED,
             MissionStatus.SAFETY_BLOCKED: WorkerMissionState.FAILED,
         }.get(mission.status, WorkerMissionState.PARTIAL_SUCCESS if mission.evidence else WorkerMissionState.FAILED)
-        return self.queue.update(item.mission_id, state, error=mission.error, worker_id=self.worker_id)
+        try:
+            return self.queue.update(item.mission_id, state, error=mission.error, worker_id=self.worker_id)
+        except LeaseLostError:
+            # A long-running handler may finish after another worker reclaimed
+            # the lease; never let the stale result overwrite that worker.
+            return self.queue.get(item.mission_id)
 
 
 @dataclass(frozen=True)
