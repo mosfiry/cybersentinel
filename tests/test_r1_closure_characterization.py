@@ -29,7 +29,7 @@ def _owner_context(tmp_path, monkeypatch, request_id="req-closure"):
     import security.owner_policy as owner_policy
 
     monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
-    evidence = owner_policy._issue_evidence("owner_token", request_id, "proof")
+    evidence = owner_policy._issue_evidence("username_password", request_id, "proof")
     policy = owner_policy.capture_policy_snapshot(request_id, evidence)
     return AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=policy)
 
@@ -155,7 +155,7 @@ def test_b1_resume_cannot_mint_authorization_from_model_plan(tmp_path, monkeypat
     store.save(mission)
 
     monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
-    evidence = owner_policy._issue_evidence("owner_token", "req-b1r", "proof")
+    evidence = owner_policy._issue_evidence("username_password", "req-b1r", "proof")
     monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda text, token, request_id: evidence)
     monkeypatch.setattr(agent_core_module, "get_snapshot", lambda snapshot_id: None)
 
