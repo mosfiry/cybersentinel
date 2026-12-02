@@ -67,7 +67,7 @@ def test_tool_timeout_is_explicit(monkeypatch):
     from security.authorization_context import AuthorizationContext
     from security.execution_boundary import OwnerDirectBoundary
 
-    evidence = owner_policy._issue_evidence("owner_token", "v46-timeout", "test")
+    evidence = owner_policy._issue_evidence("username_password", "v46-timeout", "test")
     auth_context = AuthorizationContext("v46-timeout", evidence, owner_policy.capture_policy_snapshot("v46-timeout", evidence))
     decision = authorize_tool(["slow_test", None], context=auth_context)
     assert decision.allowed
