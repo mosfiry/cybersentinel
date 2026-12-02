@@ -174,7 +174,7 @@ def test_parallel_tool_exception_requires_reconciliation(tmp_path, monkeypatch):
 
     def fixture(name, argument, **kwargs):
         executions.append(name)
-        if len(executions) == 2:
+        if name == "search":
             raise RuntimeError("worker crashed after external side effect")
         return {"ok": True, "source": "parallel-fixture"}
 
@@ -188,7 +188,7 @@ def test_parallel_tool_exception_requires_reconciliation(tmp_path, monkeypatch):
                 turn_id,
                 tool_calls=(
                     _call(mission_id, run_id, turn_id, plan_version, 1, "call_001"),
-                    _call(mission_id, run_id, turn_id, plan_version, 2, "call_002"),
+                    _call(mission_id, run_id, turn_id, plan_version, 2, "call_002", name="search", args={"query": "reconcile"}),
                 ),
             )
 
