@@ -180,7 +180,7 @@ def test_parallel_tool_exception_requires_reconciliation(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tools.registry, "execute", fixture)
     runtime = _runtime(tmp_path)
-    mission = _mission(runtime)
+    mission = _mission(runtime, request_id="req-test", authorization_context=make_test_authorization_context("req-test", tmp_path).to_dict())
 
     class FailingParallelModel:
         def complete(self, messages, tools, *, mission_id, run_id, turn_id, plan_version):
