@@ -53,7 +53,7 @@ def make_test_authorization_context(request_id: str = "req-test", state_dir=None
     if state_dir is not None:
         owner_policy.STATE_PATH = Path(state_dir) / "owner-policy.json"
     try:
-        evidence = owner_policy._issue_evidence("owner_token", request_id, "proof")
+        evidence = owner_policy._issue_evidence("username_password", request_id, "proof")
         policy = owner_policy.capture_policy_snapshot(request_id, evidence)
     finally:
         owner_policy.STATE_PATH = previous
