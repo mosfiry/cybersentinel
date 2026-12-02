@@ -104,7 +104,7 @@ class AgentLoop:
         self.runtime_limits = runtime_limits or RuntimeLimits.from_owner_policy()
         self.max_steps = self.runtime_limits.max_execution_steps
 
-    def run(self, conversation_id: str, text: str, *, owner_token: str, owner_session_id: str | None = None) -> dict[str, Any]:
+    def run(self, conversation_id: str, text: str, *, owner_session_token: str, owner_session_id: str | None = None) -> dict[str, Any]:
         """Run the agent loop with ContextEngine integration.
 
         This method now delegates context construction to ContextEngine,
@@ -215,19 +215,19 @@ class AgentLoop:
             name = parsed["name"]
             arguments = parsed.get("arguments") or {}
             argument = arguments.get("query") if isinstance(arguments, dict) else arguments
-            # Structural preflight only (INV-AUTH-3): the proposed tool must
-            # exist and its argument must be structurally valid. This preflight
-            # grants nothing; real Owner authorization is enforced by the typed
-            # executor / core engine boundary.
-            spec = get_tool(name)
-            if spec is None:
-                valid, reason = False, "unknown tool"
-            else:
-                valid, reason = spec.validate(argument)
-            if isinstance(arguments, dict) and set(arguments) - {"query"}:
-                valid, reason = False, "unknown tool argument"
-            if not valid:
                 result = {"ok": False, "error": reason}
+            if not valid:
+                valid, reason = False, "unknown tool argument"
+            if isinstance(arguments, dict) and set(arguments) - {"query"}:
+                valid, reason = spec.validate(argument)
+            else:
+                valid, reason = False, "unknown tool"
+            if spec is None:
+            spec = get_tool(name)
+            # executor / core engine boundary.
+            # grants nothing; real Owner authorization is enforced by the typed
+            # exist and its argument must be structurally valid. This preflight
+            # Structural preflight only (INV-AUTH-3): the proposed tool must
                 activity.append({
                     "step": step,
                     "type": "tool_call",
@@ -239,7 +239,7 @@ class AgentLoop:
                 tool_results.append((name, result))
             else:
                 command = self._command_for(name, argument)
-                result = self.executor(command, owner_token=owner_token, owner_session_id=owner_session_id)
+                result = self.executor(command, owner_session_token=owner_session_token, owner_session_id=owner_session_id)
                 activity.append({
                     "step": step,
                     "type": "tool_call",
