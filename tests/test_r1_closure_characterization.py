@@ -156,7 +156,7 @@ def test_b1_resume_cannot_mint_authorization_from_model_plan(tmp_path, monkeypat
 
     monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
     evidence = owner_policy._issue_evidence("username_password", "req-b1r", "proof")
-    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda text, token, request_id: evidence)
+    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda token, request_id: evidence)
     monkeypatch.setattr(agent_core_module, "get_snapshot", lambda snapshot_id: None)
 
     core = AgentCore(router=object(), store=store)
