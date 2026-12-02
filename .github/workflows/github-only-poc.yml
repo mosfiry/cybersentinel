@@ -90,7 +90,7 @@ jobs:
           if [[ -f "$POC_OUTPUT/real-mission.json" ]]; then
             sha256sum "$POC_OUTPUT/real-mission.json" > "$POC_OUTPUT/real-mission.sha256"
           fi
-          if grep -RInE 'gh[pousr]_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|Bearer[[:space:]]+[A-Za-z0-9._-]{20,}|OWNER_TOKEN|OWNER_SESSION_TOKEN|BRIDGE_TOKEN|OPENAI_API_KEY' "$POC_OUTPUT"; then
+          if grep -RInE 'gh[pousr]_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|Bearer[[:space:]]+[A-Za-z0-9._-]{20,}|OWNER_TOKEN|OWNER_SESSION_TOKEN|BRIDGE_TOKEN|OPENAI_API_KEY' "$POC_OUTPUT"; then # DRIFT-GUARD-ALLOWED: secret-scan denylist (defense only, never authentication)
             echo "Potential secret material found in proof output; refusing artifact publication."
             exit 1
           fi

@@ -160,7 +160,7 @@ def _rejection_code_from_message(message: str) -> str:
 TOOL_NAME_PATTERN = re.compile(r"^[a-z0-9_]+$")
 
 AUTHORITY_OUTPUT_TOKENS = (
-    "authorization", "authorisation", "owner", "owner_token", "owner_evidence",
+    "authorization", "authorisation", "owner", "owner_token", "owner_evidence",  # DRIFT-GUARD-ALLOWED: authority-key redaction denylist (defense only, never authentication)
     "execution_proof", "proof", "proof_signature", "authorization_decision",
     "permission", "grant", "allowed_tools", "scope", "scope_expansion",
     "policy", "budget", "plan_hash", "plan_fingerprint", "execution_plan",
