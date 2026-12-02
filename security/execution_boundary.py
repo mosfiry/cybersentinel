@@ -25,7 +25,7 @@ class, the decision binding and the live snapshot agreement.
 
 from typing import Any
 
-from security.execution_proof import ExecutionAuthorizationProof, ExecutionClass, canonical_mission_plan_identity
+from security.execution_proof import ExecutionAuthorizationProof, ExecutionClass, ExecutionProofError, RejectionCode, canonical_mission_plan_identity
 from security.mission_authorization import MissionAuthorizationSnapshot
 
 
@@ -45,6 +45,16 @@ class MissionExecutionBoundary:
         snapshot = MissionAuthorizationSnapshot.from_dict(dict(mission.authorization_snapshot or {}))
         progress = getattr(mission, "progress", None)
         live_run = str((progress.get("model_run_id") if isinstance(progress, dict) else "") or ((progress.get("execution_run_id") if isinstance(progress, dict) else "")) or "")
+        # B3-C5 second-pass attacker review (Session 57): fail closed at the
+        # generation side of the cross-run contract. An empty run binding
+        # makes the run comparison in validate_against_mission vacuous
+        # (both sides empty), so no MISSION_BOUND proof may ever be minted
+        # without a live execution run identity.
+        if not live_run.strip():
+            raise ExecutionProofError(
+                RejectionCode.PROOF_INCOMPLETE.value,
+                "mission-bound proof derivation requires a live execution run identity (model_run_id or execution_run_id)",
+            )
         return ExecutionAuthorizationProof.derive(
             execution_class=ExecutionClass.MISSION_BOUND.value,
             mission_id=mission.mission_id,

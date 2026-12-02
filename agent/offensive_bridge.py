@@ -651,6 +651,11 @@ class OffensiveActionBridge:
     # -- Phase 4/5/6: proof derivation through the existing owner chain ----
 
     def _derive_proof(self, proposal: OffensiveActionProposal, mission: Any, argument: Any, live_run_id: str, decision: Any = None) -> ExecutionAuthorizationProof:
+        # B3-C5 second-pass attacker review (Session 57): fail closed when the
+        # live execution run identity is missing — an empty run binding would
+        # make the cross-run proof comparison vacuous.
+        if not str(live_run_id or "").strip():
+            raise OffensiveActionRejected("mission has no live execution run identity; refusing to derive a cross-run-bound proof")
         snapshot = MissionAuthorizationSnapshot.from_dict(dict(mission.authorization_snapshot or {}))
         return ExecutionAuthorizationProof.derive(
             mission_id=mission.mission_id,
