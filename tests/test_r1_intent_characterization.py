@@ -623,7 +623,7 @@ def test_r1c10_model_plan_defines_entire_tool_budget_hazard(tmp_path, monkeypatc
 
     mission = core.run_owner_mission(
         "check the workspace",
-        owner_token="stubbed-auth",
+        owner_session_token="stubbed-auth",
         run=False,
     )
     snapshot = mission.authorization_snapshot
