@@ -26,7 +26,7 @@ from tools.registry import KNOWN_TOOLS
 
 def _owner_context(tmp_path, monkeypatch, request_id="req-b1"):
     monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
-    evidence = owner_policy._issue_evidence("owner_token", request_id, "proof")
+    evidence = owner_policy._issue_evidence("username_password", request_id, "proof")
     policy = owner_policy.capture_policy_snapshot(request_id, evidence)
     return AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=policy)
 
@@ -181,7 +181,7 @@ def test_b1_8_resume_reuses_documented_authorization_state(tmp_path, monkeypatch
 
     core, mission = _core(tmp_path, monkeypatch, ("status",), scope_context={"owner_allowed_tools": ["status"]}, request_id="req-b1-8")
     store = core.store
-    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda text, token, request_id: owner_policy._issue_evidence("owner_token", request_id, "proof"))
+    monkeypatch.setattr(agent_core_module, "authenticate_owner", lambda text, token, request_id: owner_policy._issue_evidence("username_password", request_id, "proof"))
     monkeypatch.setattr(agent_core_module, "get_snapshot", lambda snapshot_id: None)
 
     class _StubRuntime:
@@ -212,7 +212,7 @@ def test_b1_9_cross_mission_replay_rejected(tmp_path, monkeypatch):
     ok, reason = snapshot_a.validate_for_mission(mission_id=mission_b.mission_id, owner_identity=snapshot_a.owner_identity, target_identity="local-workspace")
     assert ok is False
     assert reason == "authorization snapshot mission mismatch"
-    evidence = owner_policy._issue_evidence("owner_token", "req-a", "proof")
+    evidence = owner_policy._issue_evidence("username_password", "req-a", "proof")
     assert evidence.is_valid("req-a") is True
     assert evidence.is_valid("req-b") is False
 
