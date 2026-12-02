@@ -185,6 +185,12 @@ def test_slice_stale_plan_binding_rejected_after_replan(tmp_path):
     mission = _mission(runtime)
     runtime.run_slice(mission.mission_id)
     live = runtime._load(mission.mission_id)
+    # Session 57 run-binding contract: proofs are derived only under a live
+    # execution run identity (the real slice executor always operates inside
+    # run_model_loop / a bound execution run).
+    live.progress["model_run_id"] = "run-slice-stale"
+    runtime.store.save(live)
+    live = runtime._load(mission.mission_id)
     proof = MissionExecutionBoundary.derive(live, tool="status", argument=None, tool_call_id="call_stale")
     ok, _reason, _code = ExecutionAuthorizationProof.validate_against_mission(proof, live)
     assert ok is True
