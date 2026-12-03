@@ -273,6 +273,15 @@ class ExecutionAuthorizationProof:
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof requires mission lifecycle status")
             if not str(plan_hash or ""):
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof requires the mission plan fingerprint")
+            # B3-C5 second-pass attacker review (Session 58): the request
+            # identity is a mandatory binding field. An empty request_id made
+            # the request comparison in validate_against_mission vacuous for
+            # missions created without one (Mission.create defaults
+            # request_id=""), the same vacuity class Session 57 closed for
+            # run_id. Fail closed at derivation: no MISSION_BOUND proof is
+            # ever minted without a live request identity.
+            if not str(request_id or "").strip():
+                raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty request identity")
             if not snapshot.is_active(at=at):
                 raise ExecutionProofError(RejectionCode.SNAPSHOT_EXPIRED.value, "authorization snapshot expired or not active")
             if tool in snapshot.forbidden_actions:
@@ -350,6 +359,14 @@ class ExecutionAuthorizationProof:
             return False, "execution proof is bound to a different tool", RejectionCode.PROOF_BINDING_MISMATCH.value
         if mission_id is not None and str(mission_id) != proof.mission_id:
             return False, "execution proof belongs to another mission", RejectionCode.PROOF_BINDING_MISMATCH.value
+        # Session 58: a mission-bound proof can never be missing its request
+        # identity (derive refuses to mint one); enforce it here too so a
+        # request-less proof is rejected even before the binding comparison.
+        if (
+            str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value
+            and not str(proof.request_id or "").strip()
+        ):
+            return False, "mission-bound proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
         if request_id is not None and str(request_id) != proof.request_id:
             return False, "execution proof belongs to another request", RejectionCode.PROOF_BINDING_MISMATCH.value
         if tool_call_id is not None and str(tool_call_id) != proof.tool_call_id:
@@ -392,7 +409,17 @@ class ExecutionAuthorizationProof:
             return False, "owner-direct proof cannot execute mission-bound tools", RejectionCode.EXECUTION_CLASS_MISMATCH.value
         if str(mission.mission_id) != proof.mission_id:
             return False, "execution proof belongs to another mission", RejectionCode.PROOF_BINDING_MISMATCH.value
-        if getattr(mission, "request_id", "") and proof.request_id != str(mission.request_id):
+        # Session 58: strict request binding. The previous comparison skipped
+        # validation whenever the live mission carried no request_id, making
+        # the binding vacuous for request-less missions. Fail closed on both
+        # sides: a proof without a request identity is incomplete, and a
+        # request-identity mismatch (including an empty live request) is a
+        # binding mismatch.
+        proof_request = str(proof.request_id or "")
+        mission_request = str(getattr(mission, "request_id", "") or "")
+        if not proof_request.strip():
+            return False, "execution proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
+        if proof_request != mission_request:
             return False, "execution proof belongs to another request", RejectionCode.PROOF_BINDING_MISMATCH.value
         if proof.plan_hash and proof.plan_hash != canonical_mission_plan_identity(mission):
             return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
