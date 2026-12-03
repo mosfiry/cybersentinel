@@ -69,7 +69,7 @@ def _runtime(tmp_path):
 
 def _mission(runtime, action="local_system_info"):
     plan = Plan.initial("objective").replan(steps=(PlanStep("s1", "objective", action=action),), reason="test")
-    return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}])
+    return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
 
 
 def _proof(mission, *, run_id="", tool="local_system_info", argument=None, **overrides):

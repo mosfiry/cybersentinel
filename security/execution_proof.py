@@ -273,21 +273,23 @@ class ExecutionAuthorizationProof:
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof requires mission lifecycle status")
             if not str(plan_hash or ""):
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof requires the mission plan fingerprint")
-            # B3-C5 second-pass attacker review (Session 58): the request
-            # identity is a mandatory binding field. An empty request_id made
-            # the request comparison in validate_against_mission vacuous for
-            # missions created without one (Mission.create defaults
-            # request_id=""), the same vacuity class Session 57 closed for
-            # run_id. Fail closed at derivation: no MISSION_BOUND proof is
-            # ever minted without a live request identity.
-            if not str(request_id or "").strip():
-                raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty request identity")
             if not snapshot.is_active(at=at):
                 raise ExecutionProofError(RejectionCode.SNAPSHOT_EXPIRED.value, "authorization snapshot expired or not active")
             if tool in snapshot.forbidden_actions:
                 raise ExecutionProofError(RejectionCode.FORBIDDEN_ACTION.value, f"tool {tool} is forbidden by authorization snapshot")
             if tool not in snapshot.allowed_tools or tool not in snapshot.allowed_actions:
                 raise ExecutionProofError(RejectionCode.TOOL_NOT_ALLOWED.value, f"tool {tool} outside authorization snapshot allowlist")
+            # B3-C5 second-pass attacker review (Session 58): the request
+            # identity is a mandatory binding field. An empty request_id made
+            # the request comparison in validate_against_mission vacuous for
+            # missions created without one (Mission.create defaults
+            # request_id=""), the same vacuity class Session 57 closed for
+            # run_id. Fail closed at derivation (after the snapshot
+            # classification so the established rejection taxonomy keeps
+            # precedence): no MISSION_BOUND proof is ever minted without a
+            # live request identity.
+            if not str(request_id or "").strip():
+                raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty request identity")
             snapshot_hash = snapshot.authorization_hash
             snapshot_version = int(snapshot.version)
             embedded = snapshot.to_dict()

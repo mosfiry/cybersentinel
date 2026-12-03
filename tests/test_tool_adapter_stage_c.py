@@ -77,7 +77,7 @@ def _runtime(tmp_path):
 
 def _mission(runtime, action="local_process_info"):
     plan = Plan.initial("objective").replan(steps=(PlanStep("s1", "objective", action=action),), reason="test")
-    return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}])
+    return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
 
 
 def _proof(mission, *, run_id="", tool="local_process_info", argument=None, **overrides):
@@ -457,7 +457,7 @@ def test_stage_c_proof_for_system_info_rejected_by_process_adapter(tmp_path, cou
         ),
         reason="test",
     )
-    mission = runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}])
+    mission = runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
     proof_system = _proof(mission, tool="local_system_info")
     result = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof_system))
     assert result.status == "ERROR"
