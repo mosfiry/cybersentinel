@@ -51,6 +51,7 @@ def _runtime(tmp_path, factory=make_test_snapshot):
 
 
 def _mission(runtime, action="status", **kwargs):
+    kwargs.setdefault("request_id", "req-bound")
     plan = Plan.initial("objective").replan(steps=(PlanStep("s1", "objective", action=action),), reason="test")
     return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], **kwargs)
 

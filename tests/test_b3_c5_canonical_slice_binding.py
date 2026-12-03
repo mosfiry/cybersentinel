@@ -44,7 +44,7 @@ class RecordingExecutor:
 def _mission(runtime, actions=("status",), objective="objective"):
     steps = tuple(PlanStep(f"s{index + 1}", objective, action=action) for index, action in enumerate(actions))
     plan = Plan.initial(objective).replan(steps=steps, reason="test")
-    return runtime.create("request", objective, plan, completion_criteria=[{"criterion_id": "goal"}])
+    return runtime.create("request", objective, plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
 
 
 def test_slice_binds_and_executes_through_canonical_plan(tmp_path):
@@ -227,7 +227,7 @@ def test_slice_authority_shaped_legacy_arguments_fail_closed_owner_input(tmp_pat
     runtime = _runtime(tmp_path, executor)
     steps = (PlanStep("s1", "objective", action="status", retry_policy={"arguments": {"owner_budget": ["watch"]}}),)
     plan = Plan.initial("objective").replan(steps=steps, reason="test")
-    mission = runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}])
+    mission = runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
     result = runtime.run_to_completion(mission.mission_id, max_slices=4)
     assert executor.calls == []
     assert result.status is MissionStatus.OWNER_INPUT_REQUIRED
