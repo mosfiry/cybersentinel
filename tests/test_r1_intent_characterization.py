@@ -356,6 +356,9 @@ def test_r1c5_plan_mutation_invalidates_mission_bound_proof(tmp_path):
     runtime = _runtime(tmp_path)
     mission = runtime.create("request", "objective", _plan(("status",)), request_id="req-c5")
     assert mission.status is MissionStatus.READY
+    # Session 59: mission-bound proofs are run-bound; give the fixture
+    # mission a live run identity and derive against it.
+    mission.progress["model_run_id"] = "run-c5"
     snapshot = MissionAuthorizationSnapshot.from_dict(dict(mission.authorization_snapshot))
     proof = ExecutionAuthorizationProof.derive(
         mission_id=mission.mission_id,
@@ -366,6 +369,7 @@ def test_r1c5_plan_mutation_invalidates_mission_bound_proof(tmp_path):
         mission_status=mission.status.value,
         lifecycle_revision=len(mission.transitions),
         plan_hash=mission.plan.fingerprint,
+        run_id="run-c5",
         execution_class="MISSION_BOUND",
     )
     ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)

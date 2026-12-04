@@ -414,6 +414,7 @@ def test_c4b_inv13_resume_cannot_widen_and_slice_proof_fails_closed(tmp_path, mo
         tool="status", argument=None, snapshot=MissionAuthorizationSnapshot.from_dict(result.authorization_snapshot),
         tool_call_id="call_slice", plan_hash=result.plan.fingerprint, scope=result.scope_snapshot,
         mission_status=result.status.value, lifecycle_revision=len(result.transitions),
+        run_id=str(result.progress.get("model_run_id") or "run-c4b"),
     )
     ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(legacy_proof, result)
     assert ok is False and code == RejectionCode.PLAN_MISMATCH.value

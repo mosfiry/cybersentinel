@@ -72,7 +72,16 @@ def _mission(runtime, action="local_system_info"):
     return runtime.create("request", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-bound")
 
 
-def _proof(mission, *, run_id="", tool="local_system_info", argument=None, **overrides):
+def _proof(mission, *, run_id=None, tool="local_system_info", argument=None, **overrides):
+    # Session 59 migration: a MISSION_BOUND proof can no longer be derived
+    # without a live run identity. Default to the mission's live run id,
+    # provisioning one when the fixture mission carries none, so every
+    # proof here is run-bound exactly like production proofs.
+    if run_id is None:
+        run_id = str(mission.progress.get("model_run_id") or "")
+        if not run_id:
+            run_id = "run-bound"
+            mission.progress["model_run_id"] = "run-bound"
     kwargs = dict(
         mission_id=mission.mission_id,
         request_id=mission.request_id,
@@ -99,7 +108,7 @@ def _request(mission, proof, **overrides):
         mission=mission,
         mission_id=mission.mission_id,
         request_id=mission.request_id,
-        run_id="",
+        run_id=str(getattr(proof, "run_id", "") or ""),
     )
     values.update(overrides)
     return ToolAdapterRequest(**values)

@@ -109,12 +109,15 @@ def test_run_id_is_bound_in_schema_serialization_and_signature(tmp_path):
 def test_legacy_proof_dict_without_run_id_deserializes_with_empty_run(tmp_path):
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
-    data = _proof(mission, run_id="").to_dict()
+    # Session 59: derive refuses to mint an empty-run proof, so the legacy
+    # dict is built by stripping the run key from a live proof. verify now
+    # rejects such a proof as PROOF_INCOMPLETE before any run comparison.
+    data = _proof(mission, run_id="run-a").to_dict()
     data.pop("run_id")
     legacy = ExecutionAuthorizationProof.from_dict(data)
     assert legacy.run_id == ""
     ok, _reason, code = ExecutionAuthorizationProof.verify(legacy, name="status", argument=None, run_id="run-a")
-    assert ok is False and code == RejectionCode.RUN_MISMATCH.value
+    assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
     tampered = _proof(mission, run_id="run-a").to_dict()
     tampered.pop("run_id")
     stripped = ExecutionAuthorizationProof.from_dict(tampered)
@@ -168,9 +171,14 @@ def test_validate_against_mission_rejects_cross_run_proof(tmp_path):
     stale = _proof(mission, run_id="run-a")
     ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(stale, mission)
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
-    legacy = _proof(mission, run_id="")
+    # Session 59: derive refuses empty run ids; simulate a hypothetical
+    # derivation regression with a field-level mutation. validate_against_mission
+    # now fails closed as PROOF_INCOMPLETE (no vacuous comparison).
+    from dataclasses import replace as _replace
+
+    legacy = _replace(_proof(mission, run_id="run-a"), run_id="")
     ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(legacy, mission)
-    assert ok is False and code == RejectionCode.RUN_MISMATCH.value
+    assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
     fresh = _proof(mission, run_id="run-b")
     ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(fresh, mission)
     assert ok is True and code == ""
@@ -178,9 +186,13 @@ def test_validate_against_mission_rejects_cross_run_proof(tmp_path):
     claimed = _proof(no_run_mission, run_id="run-a")
     ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(claimed, no_run_mission)
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
-    compatible = _proof(no_run_mission, run_id="")
-    ok, _reason, _code = ExecutionAuthorizationProof.validate_against_mission(compatible, no_run_mission)
-    assert ok is True
+    # Session 59: the old vacuous both-sides-empty acceptance is gone — a
+    # mission without a live run identity can never validate ANY
+    # mission-bound proof (RUN_MISMATCH for a bound run, PROOF_INCOMPLETE
+    # for a run-less one).
+    run_less = _replace(_proof(no_run_mission, run_id="run-a"), run_id="")
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(run_less, no_run_mission)
+    assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
 
 
 def test_model_loop_binds_live_run_id_into_proof(tmp_path, monkeypatch):

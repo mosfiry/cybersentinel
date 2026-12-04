@@ -81,7 +81,14 @@ def _snapshot(mission):
 
 
 def _proof(mission, *, tool="status", argument=None, snapshot=None, **overrides):
-    kwargs = dict(mission_id=mission.mission_id, request_id=mission.request_id, tool=tool, argument=argument, snapshot=snapshot or _snapshot(mission), tool_call_id="call_x", plan_hash=mission.plan.fingerprint, scope=mission.scope_snapshot, mission_status=mission.status.value, lifecycle_revision=len(mission.transitions))
+    # Session 59 migration: a MISSION_BOUND proof can no longer be derived
+    # without a live run identity. Default to the mission's live run id,
+    # provisioning one when the fixture mission carries none.
+    run_id = str(mission.progress.get("model_run_id") or "")
+    if not run_id:
+        run_id = "run-bound"
+        mission.progress["model_run_id"] = "run-bound"
+    kwargs = dict(mission_id=mission.mission_id, request_id=mission.request_id, tool=tool, argument=argument, snapshot=snapshot or _snapshot(mission), tool_call_id="call_x", run_id=run_id, plan_hash=mission.plan.fingerprint, scope=mission.scope_snapshot, mission_status=mission.status.value, lifecycle_revision=len(mission.transitions))
     kwargs.update(overrides)
     return ExecutionAuthorizationProof.derive(**kwargs)
 
@@ -546,6 +553,7 @@ def test_mission_bound_proof_completeness_is_enforced(tmp_path):
             argument=None,
             snapshot=None,
             tool_call_id="call_x",
+            run_id="run-bound",
             plan_hash=mission.plan.fingerprint,
             scope=mission.scope_snapshot,
             mission_status=mission.status.value,
