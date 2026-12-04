@@ -112,9 +112,27 @@ def test_legacy_proof_dict_without_run_id_deserializes_with_empty_run(tmp_path):
     # Session 59: derive refuses to mint an empty-run proof, so the legacy
     # dict is built by stripping the run key from a live proof. verify now
     # rejects such a proof as PROOF_INCOMPLETE before any run comparison.
-    data = _proof(mission, run_id="run-a").to_dict()
-    data.pop("run_id")
-    legacy = ExecutionAuthorizationProof.from_dict(data)
+    # Session 59: derive refuses to mint an empty-run proof, so simulate a
+    # hypothetical derivation regression: mutate the run field and re-sign
+    # (same technique as the Session 58 request battery). verify must reject
+    # the syntactically valid, signed, run-less proof as PROOF_INCOMPLETE
+    # before any run comparison.
+    import dataclasses
+    import hashlib
+    import hmac
+    import json
+
+    from security.authorization_context import _DECISION_SECRET
+
+    def _resign(proof):
+        binding = hashlib.sha256(
+            json.dumps(proof._binding_payload(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
+        object.__setattr__(proof, "execution_binding_hash", binding)
+        object.__setattr__(proof, "proof_signature", hmac.new(_DECISION_SECRET, binding.encode("utf-8"), hashlib.sha256).hexdigest())
+        return proof
+
+    legacy = _resign(dataclasses.replace(_proof(mission, run_id="run-a"), run_id=""))
     assert legacy.run_id == ""
     ok, _reason, code = ExecutionAuthorizationProof.verify(legacy, name="status", argument=None, run_id="run-a")
     assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
