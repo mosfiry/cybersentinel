@@ -447,7 +447,19 @@ class ExecutionAuthorizationProof:
             return False, "execution proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
         if proof_request != mission_request:
             return False, "execution proof belongs to another request", RejectionCode.PROOF_BINDING_MISMATCH.value
-        if proof.plan_hash and proof.plan_hash != canonical_mission_plan_identity(mission):
+        # B3-C5 second-pass attacker review (Session 60): strict plan binding
+        # on the validate side. The previous comparison was vacuous whenever
+        # the proof carried an empty plan_hash (``if proof.plan_hash and ...``
+        # skipped the comparison entirely), so a resigned proof lacking its
+        # plan binding passed the TOCTOU re-validation gate without any plan
+        # check, even though derive refuses to mint one and verify() rejects
+        # it. Fail closed on both sides: a proof without a plan identity is
+        # incomplete, and any mismatch against the live canonical plan
+        # identity is a binding mismatch.
+        proof_plan = str(getattr(proof, "plan_hash", "") or "")
+        if not proof_plan.strip():
+            return False, "execution proof is missing its plan binding", RejectionCode.PROOF_INCOMPLETE.value
+        if proof_plan != canonical_mission_plan_identity(mission):
             return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
         progress = getattr(mission, "progress", None)
         live_run = str((progress.get("model_run_id") if isinstance(progress, dict) else "") or ((progress.get("execution_run_id") if isinstance(progress, dict) else "")) or "")
