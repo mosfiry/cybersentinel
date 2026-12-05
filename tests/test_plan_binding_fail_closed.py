@@ -120,7 +120,9 @@ def test_validate_fails_closed_on_proof_without_plan_binding(tmp_path):
 def test_validate_rejects_proof_of_another_plan(tmp_path):
     mission = _with_live_run(_mission(_runtime(tmp_path)))
     proof = MissionExecutionBoundary.derive(mission, tool="status", argument=None, tool_call_id="call_x")
-    mission.progress["execution_plan"]["plan_fingerprint"] = "plan-after-replan"
+    # The canonical plan identity is the bound ExecutionPlan fingerprint when
+    # one is bound in progress; bind a different one to simulate a replan.
+    mission.progress["execution_plan"] = {"plan_fingerprint": "plan-after-replan"}
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
