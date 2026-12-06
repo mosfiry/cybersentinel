@@ -141,7 +141,14 @@ def canonical_mission_plan_identity(mission: Any) -> str:
                 return fingerprint
     except (AttributeError, TypeError, ValueError):
         pass
-    return mission.plan.fingerprint
+    # Session 61: a mission without a bound plan object has no canonical plan
+    # identity. Fail closed with an empty identity so any plan-bound proof
+    # mismatches deterministically instead of the TOCTOU gate raising an
+    # unclassified AttributeError.
+    try:
+        return str(mission.plan.fingerprint)
+    except AttributeError:
+        return ""
 
 
 class ExecutionProofError(PermissionError):
@@ -369,7 +376,17 @@ class ExecutionAuthorizationProof:
         expected = hmac.new(_DECISION_SECRET, proof.execution_binding_hash.encode("utf-8"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, proof.proof_signature):
             return False, "execution proof signature mismatch", RejectionCode.PROOF_INVALID.value
-        if proof.is_expired(at=at):
+        # Session 61: a crafted proof (resigned inside the process threat
+        # model, like the Session 58/59/60 batteries) may carry malformed
+        # timestamps. verify() must fail closed with a classified rejection,
+        # never raise an unclassified ValueError/TypeError out of the
+        # registry execution boundary. A malformed caller-supplied moment
+        # (the at argument) is likewise a rejection, not an exception.
+        try:
+            expired = proof.is_expired(at=at)
+        except (ValueError, TypeError):
+            return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
+        if expired:
             return False, "execution proof expired", RejectionCode.PROOF_EXPIRED.value
         if str(name) != proof.tool:
             return False, "execution proof is bound to a different tool", RejectionCode.PROOF_BINDING_MISMATCH.value
@@ -435,6 +452,18 @@ class ExecutionAuthorizationProof:
             return False, "owner-direct proof cannot execute mission-bound tools", RejectionCode.EXECUTION_CLASS_MISMATCH.value
         if str(mission.mission_id) != proof.mission_id:
             return False, "execution proof belongs to another mission", RejectionCode.PROOF_BINDING_MISMATCH.value
+        # Session 61: the mission gate is a TOCTOU re-validation that runs
+        # after derivation, so the proof's own validity window is re-checked
+        # here too. A window that elapsed between derive and this gate is a
+        # PROOF_EXPIRED rejection; a malformed window is a crafted proof and
+        # is rejected deterministically instead of raising an unclassified
+        # exception out of the gate.
+        try:
+            expired = proof.is_expired(at=at)
+        except (ValueError, TypeError):
+            return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
+        if expired:
+            return False, "execution proof expired", RejectionCode.PROOF_EXPIRED.value
         # Session 58: strict request binding. The previous comparison skipped
         # validation whenever the live mission carried no request_id, making
         # the binding vacuous for request-less missions. Fail closed on both
