@@ -1752,6 +1752,21 @@ def execute(name: str, argument: str | None = None, *, timeout: int | None = Non
         # no decision at all, contradicting the documented OWNER_DIRECT
         # contract. Fail closed before any handler runs.
         raise PermissionError(f"{RejectionCode.PROOF_INCOMPLETE.value}: OWNER_DIRECT execution requires the typed AuthorizationDecision that authorized it")
+    if resolved_class == ExecutionClass.OWNER_DIRECT.value:
+        # B3-C5 second-pass attacker review (Session 62): the proof's scope
+        # binding was minted at derive time but verified nowhere for the
+        # owner-direct class (verify() returns before any scope comparison
+        # and validate_against_mission is mission-bound-only), so a resigned
+        # owner-direct proof bound to scope A could be replayed at the
+        # registry with a substituted scope context B, or executed with no
+        # scope context at all. Fail closed on both sides: the live scope
+        # context must hash to exactly the binding carried in the proof, and
+        # a proof minted with a scope context can never execute without it.
+        import hmac as _hmac
+
+        from security.authorization_context import _fingerprint
+        if not _hmac.compare_digest(str(getattr(execution_proof, "scope_hash", "") or ""), _fingerprint(scope_context or {})):
+            raise PermissionError(f"{RejectionCode.SCOPE_MISMATCH.value}: execution proof scope binding does not match the live scope context")
     decision_valid = False
     if authorization_decision is not None:
         from security.authorization_context import AuthorizationDecision
