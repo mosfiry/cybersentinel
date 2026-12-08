@@ -40,6 +40,15 @@ from security.authorization_context import _DECISION_SECRET, _fingerprint
 from security.mission_authorization import MissionAuthorizationError, MissionAuthorizationSnapshot
 
 PROOF_TTL_SECONDS = 300
+# B3-C5 second-pass attacker review (Session 63): the validity window of a
+# proof is itself a bounded invariant. derive() clamps every minted window to
+# this ceiling and verify() / validate_against_mission() reject any proof
+# whose window exceeds it, so a captured or crafted (resigned with the
+# in-process secret, the established structural threat model) proof can never
+# buy a longer replay horizon than the system ever intended to issue,
+# including through an inflated ttl_seconds argument at derivation. Fail
+# closed; tightening only.
+MAX_PROOF_VALIDITY_SECONDS = 3600
 EXECUTION_ALLOWED_MISSION_STATUSES = frozenset({"READY", "RUNNING"})
 
 
@@ -315,7 +324,7 @@ class ExecutionAuthorizationProof:
             snapshot_version = int(snapshot.version)
             embedded = snapshot.to_dict()
             expiry = _parse(snapshot.expires_at)
-            bounded = moment + timedelta(seconds=max(1, int(ttl_seconds)))
+            bounded = moment + timedelta(seconds=max(1, min(int(ttl_seconds), MAX_PROOF_VALIDITY_SECONDS)))
             expires_at = (expiry if expiry <= bounded else bounded).isoformat()
             proof_status = str(mission_status)
             proof_revision = int(lifecycle_revision)
@@ -330,7 +339,7 @@ class ExecutionAuthorizationProof:
             snapshot_hash = ""
             snapshot_version = 0
             embedded = {}
-            bounded = moment + timedelta(seconds=max(1, int(ttl_seconds)))
+            bounded = moment + timedelta(seconds=max(1, min(int(ttl_seconds), MAX_PROOF_VALIDITY_SECONDS)))
             expires_at = bounded.isoformat()
             mission_id = ""
             proof_status = ExecutionClass.OWNER_DIRECT.value
@@ -388,6 +397,15 @@ class ExecutionAuthorizationProof:
             return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
         if expired:
             return False, "execution proof expired", RejectionCode.PROOF_EXPIRED.value
+        # Session 63: a proof whose window is wider than the maximum validity
+        # window is a captured or crafted proof buying an extended replay
+        # horizon; expiry alone never catches it while it is still valid.
+        try:
+            window_seconds = (_parse(proof.expires_at) - _parse(proof.created_at)).total_seconds()
+        except (ValueError, TypeError):
+            return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
+        if window_seconds > MAX_PROOF_VALIDITY_SECONDS:
+            return False, "execution proof validity window exceeds the maximum", RejectionCode.PROOF_INVALID.value
         if str(name) != proof.tool:
             return False, "execution proof is bound to a different tool", RejectionCode.PROOF_BINDING_MISMATCH.value
         if mission_id is not None and str(mission_id) != proof.mission_id:
@@ -464,6 +482,15 @@ class ExecutionAuthorizationProof:
             return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
         if expired:
             return False, "execution proof expired", RejectionCode.PROOF_EXPIRED.value
+        # Session 63: a proof whose window is wider than the maximum validity
+        # window is a captured or crafted proof buying an extended replay
+        # horizon; expiry alone never catches it while it is still valid.
+        try:
+            window_seconds = (_parse(proof.expires_at) - _parse(proof.created_at)).total_seconds()
+        except (ValueError, TypeError):
+            return False, "execution proof timestamps are malformed", RejectionCode.PROOF_INVALID.value
+        if window_seconds > MAX_PROOF_VALIDITY_SECONDS:
+            return False, "execution proof validity window exceeds the maximum", RejectionCode.PROOF_INVALID.value
         # Session 58: strict request binding. The previous comparison skipped
         # validation whenever the live mission carried no request_id, making
         # the binding vacuous for request-less missions. Fail closed on both
