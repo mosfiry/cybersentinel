@@ -117,6 +117,7 @@ def test_derive_clamps_inflated_ttl_for_owner_direct(tmp_path, monkeypatch):
     decision_bundle = _owner_decision(tmp_path, monkeypatch)
     proof = ExecutionAuthorizationProof.derive(
         execution_class="OWNER_DIRECT",
+        mission_id="",
         request_id="req-63-direct",
         tool="status",
         argument=None,
