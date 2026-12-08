@@ -42,7 +42,7 @@ Every rejection is derivation/validation-side; no handler is ever reached.
 
 - feat dcb49768a81e: GREEN (ci-dcb49768a81e.md = SUCCESS, 1751 passed / 1 skipped, read directly).
 - battery a8169cfd603a: RED, exactly 1 failed / 1761 passed - test-side defect (derive() requires the mission_id kwarg even for OWNER_DIRECT). Fixed test-only at 4587693e766d (Classification B, no production change).
-- INCIDENT: the tests run for 4587693e766d (run 1119, id 48183345847) stuck in_progress on the runner (>20 min, updated_at frozen at 23:06:30Z) - runner hang, not a test failure. Binding verdict for the fix tree = the docs-commit marker over the identical (docs-only) tree.
+- CORRECTION: the Actions API showed run 1119 for 4587693e766d as in_progress for >20 minutes, initially logged as a runner hang; the run completed GREEN - diagnostics/ci-4587693e766d.md = SUCCESS, 1762 passed / 1 skipped (1751 baseline + 11 new), read directly at the branch head. The API status was stale, not a hang; the fix tree carries its own direct binding verdict.
 
 ## Second-pass attacker review
 
