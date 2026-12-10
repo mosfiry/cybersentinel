@@ -320,6 +320,24 @@ class ExecutionAuthorizationProof:
             # a live execution run identity.
             if not str(run_id or "").strip():
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty execution run identity")
+
+            # B3-C5 second-pass attacker review (Session 64): the tool-call
+            # identity is the last mandatory binding field of the same
+            # vacuity class Sessions 58/59 closed for request/run identity.
+            # derive() still minted a MISSION_BOUND proof with
+            # tool_call_id="" for any direct caller, and verify() never
+            # compared tool_call_id unless the caller supplied one (the
+            # registry boundary passes tool_call_id=None), so the binding was
+            # carried in the signed payload but enforced nowhere: a captured
+            # or resigned proof could execute without ever matching its tool
+            # call, and an empty-tool-call proof was structurally valid. Fail
+            # closed at the deepest layer, after the snapshot classification
+            # so the established rejection taxonomy keeps precedence: no
+            # MISSION_BOUND proof is ever minted without a live tool-call
+            # identity. OWNER_DIRECT is structurally untouched (its branch
+            # never checks tool-call identity, by design).
+            if not str(tool_call_id or "").strip():
+                raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty tool-call identity")
             snapshot_hash = snapshot.authorization_hash
             snapshot_version = int(snapshot.version)
             embedded = snapshot.to_dict()
@@ -430,6 +448,16 @@ class ExecutionAuthorizationProof:
             and not str(getattr(proof, "run_id", "") or "").strip()
         ):
             return False, "mission-bound proof is missing its execution run identity", RejectionCode.PROOF_INCOMPLETE.value
+        # Session 64: a mission-bound proof can never be missing its
+        # tool-call identity (derive refuses to mint one); enforce it here too
+        # so an empty-tool-call proof is rejected even before the comparison,
+        # including when the caller passes tool_call_id=None (the registry
+        # boundary does) and would otherwise skip the comparison entirely.
+        if (
+            str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value
+            and not str(getattr(proof, "tool_call_id", "") or "").strip()
+        ):
+            return False, "mission-bound proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
         if tool_call_id is not None and str(tool_call_id) != proof.tool_call_id:
             return False, "execution proof belongs to another tool call", RejectionCode.PROOF_BINDING_MISMATCH.value
         if run_id is not None and str(run_id) != str(getattr(proof, "run_id", "") or ""):
