@@ -370,6 +370,7 @@ def test_r1c5_plan_mutation_invalidates_mission_bound_proof(tmp_path):
         lifecycle_revision=len(mission.transitions),
         plan_hash=mission.plan.fingerprint,
         run_id="run-c5",
+        tool_call_id="call-r1c5",
         execution_class="MISSION_BOUND",
     )
     ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
