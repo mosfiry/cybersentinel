@@ -212,5 +212,7 @@ def test_tool_call_binding_proof_layer_drift_guard():
     assert src.count("mission-bound proof is missing its tool-call identity") == 1
     # The S58/S59 anchors are still present exactly once (no regressions).
     assert src.count("requires a non-empty execution run identity") == 1
-    assert src.count("is missing its execution run identity") == 1
+    # The run-completeness anchor legitimately appears twice in the module
+    # (derive/verify guard + validate_against_mission gate, both Session 59).
+    assert src.count("is missing its execution run identity") == 2
     assert src.count("requires a non-empty request identity") == 1
