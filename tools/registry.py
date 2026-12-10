@@ -1736,7 +1736,26 @@ def execute(name: str, argument: str | None = None, *, timeout: int | None = Non
     # exactly that class, derived from authorization that already exists.
     from security.execution_proof import ExecutionAuthorizationProof, ExecutionClass, RejectionCode
     mission_bound = mission_authorization is not None or workspace is not None or evidence_store is not None or bool(mission_id)
-    resolved_class = str(execution_class or (ExecutionClass.MISSION_BOUND.value if mission_bound else ExecutionClass.OWNER_DIRECT.value))
+    requested_class = str(execution_class or "")
+    resolved_class = requested_class or (ExecutionClass.MISSION_BOUND.value if mission_bound else ExecutionClass.OWNER_DIRECT.value)
+    # B3-C5 second-pass attacker review (Session 65): the execution class is
+    # classified deterministically from the mission-governance kwargs the
+    # caller actually carries -- never from a caller-supplied class label
+    # alone. The previous ``str(execution_class or ...)`` resolution let an
+    # explicit execution_class="OWNER_DIRECT" DOWNGRADE an execution that
+    # carries mission_authorization / workspace / evidence_store /
+    # mission_id to the owner-direct class, silently skipping the mission
+    # snapshot validation path (the live snapshot hash comparison and
+    # snapshot.check) for that execution. Classification precedence is
+    # fixed: a mission-governed execution is always MISSION_BOUND, and a
+    # caller asking for any other class on such an execution is rejected
+    # deterministically before any proof inspection, decision check, or
+    # handler. OWNER_DIRECT remains available exactly where it belongs:
+    # owner-authenticated non-mission executions.
+    if mission_bound and requested_class and requested_class != ExecutionClass.MISSION_BOUND.value:
+        raise PermissionError(
+            f"{RejectionCode.EXECUTION_CLASS_MISMATCH.value}: a mission-governed execution can never be downgraded to the {requested_class} execution class"
+        )
     if execution_proof is None:
         raise PermissionError(f"{RejectionCode.PROOF_REQUIRED.value}: {resolved_class} execution requires an ExecutionAuthorizationProof")
     proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.verify(execution_proof, name=name, argument=argument, mission_id=mission_id, request_id=request_id, run_id=execution_run_id)
