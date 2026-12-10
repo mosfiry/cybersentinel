@@ -123,13 +123,24 @@ def test_snapshot_classification_precedes_tool_call_guard(tmp_path):
     assert "tool-call identity" not in exc.value.reason
 
 
-def test_owner_direct_branch_structurally_untouched():
+def _owner_decision(tmp_path, monkeypatch, *, tool="status", argument=None, request_id="req-direct"):
+    import security.owner_policy as owner_policy
+    from security.authorization import authorize_tool
+    from security.authorization_context import AuthorizationContext
+
+    monkeypatch.setattr(owner_policy, "STATE_PATH", tmp_path / "owner-policy.json")
+    evidence = owner_policy._issue_evidence("username_password", request_id, "proof")
+    context = AuthorizationContext(request_id=request_id, owner_evidence=evidence, policy_snapshot=owner_policy.capture_policy_snapshot(request_id, evidence))
+    return authorize_tool([tool, argument], context=context)
+
+
+def test_owner_direct_branch_structurally_untouched(tmp_path, monkeypatch):
     # OWNER_DIRECT derive with no tool_call_id kwarg at all still mints.
-    from runtime_authorization import make_test_decision
-    decision = make_test_decision(tool="status")
+    decision = _owner_decision(tmp_path, monkeypatch)
+    assert decision.allowed and decision.decision is not None
     proof = ExecutionAuthorizationProof.derive(
         execution_class="OWNER_DIRECT", tool="status", argument=None,
-        decision=decision, request_id="req-direct",
+        decision=decision.decision, request_id="req-direct",
     )
     assert proof.execution_class == "OWNER_DIRECT"
     assert proof.tool_call_id == ""
