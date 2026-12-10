@@ -158,6 +158,8 @@ def test_downgrade_via_class_label_with_mission_snapshot_rejected(tmp_path, monk
 
 
 def test_downgrade_via_mission_id_kwarg_rejected(tmp_path, monkeypatch):
+    from security.execution_boundary import OwnerDirectBoundary
+
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
@@ -175,6 +177,8 @@ def test_downgrade_via_mission_id_kwarg_rejected(tmp_path, monkeypatch):
 
 
 def test_downgrade_via_workspace_kwarg_rejected(tmp_path, monkeypatch):
+    from security.execution_boundary import OwnerDirectBoundary
+
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
