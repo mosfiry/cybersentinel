@@ -139,7 +139,7 @@ def test_owner_direct_branch_structurally_untouched(tmp_path, monkeypatch):
     decision = _owner_decision(tmp_path, monkeypatch)
     assert decision.allowed and decision.decision is not None
     proof = ExecutionAuthorizationProof.derive(
-        execution_class="OWNER_DIRECT", tool="status", argument=None,
+        execution_class="OWNER_DIRECT", mission_id="", tool="status", argument=None,
         decision=decision.decision, request_id="req-direct",
     )
     assert proof.execution_class == "OWNER_DIRECT"
@@ -190,6 +190,7 @@ def test_expiry_precedence_over_tool_call_completeness(tmp_path):
 
 def test_validate_against_mission_untouched_for_live_tool_call(tmp_path):
     mission = _mission(_runtime(tmp_path))
+    mission.progress["model_run_id"] = "run-64"
     proof = ExecutionAuthorizationProof.derive(**_derive_kwargs(mission))
     ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
     assert ok, (reason, code)
@@ -197,6 +198,7 @@ def test_validate_against_mission_untouched_for_live_tool_call(tmp_path):
 
 def test_boundary_derive_end_to_end_green(tmp_path):
     mission = _mission(_runtime(tmp_path))
+    mission.progress["model_run_id"] = "run-64"
     proof = MissionExecutionBoundary.derive(mission, tool="status", argument=None, tool_call_id="call_64")
     assert proof.tool_call_id == "call_64"
     ok, reason, code = ExecutionAuthorizationProof.verify(proof, name="status", argument=None, tool_call_id="call_64")
