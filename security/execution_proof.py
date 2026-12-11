@@ -334,8 +334,8 @@ class ExecutionAuthorizationProof:
             # closed at the deepest layer, after the snapshot classification
             # so the established rejection taxonomy keeps precedence: no
             # MISSION_BOUND proof is ever minted without a live tool-call
-            # identity. OWNER_DIRECT is structurally untouched (its branch
-            # never checks tool-call identity, by design).
+            # identity. (Session 66 extends the same completeness contract to
+            # the OWNER_DIRECT class.)
             if not str(tool_call_id or "").strip():
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "mission-bound proof derivation requires a non-empty tool-call identity")
             snapshot_hash = snapshot.authorization_hash
@@ -352,8 +352,21 @@ class ExecutionAuthorizationProof:
                 raise ExecutionProofError(RejectionCode.PROOF_INVALID.value, "owner-direct proof must not carry a mission authorization snapshot")
             if decision is None:
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "owner-direct proof requires the typed AuthorizationDecision that authorized the execution")
-            if not str(request_id or ""):
+            if not str(request_id or "").strip():
                 raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "owner-direct proof requires the request identity")
+            # B3-C5 second-pass attacker review (Session 66): the tool-call
+            # identity is a mandatory binding field for the owner-direct class
+            # too. The previous default (tool_call_id="") minted an owner-direct
+            # proof whose tool-call binding was signed but verified nowhere:
+            # verify() enforced completeness for MISSION_BOUND only and the
+            # registry boundary passes tool_call_id=None, so the comparison
+            # never ran at the gate -- the same vacuity class Session 64 closed
+            # for MISSION_BOUND. Fail closed at the deepest layer, after the
+            # decision binding so the established rejection taxonomy keeps
+            # precedence: no owner-direct proof is ever minted without a live
+            # tool-call identity.
+            if not str(tool_call_id or "").strip():
+                raise ExecutionProofError(RejectionCode.PROOF_INCOMPLETE.value, "owner-direct proof derivation requires a non-empty tool-call identity")
             snapshot_hash = ""
             snapshot_version = 0
             embedded = {}
@@ -431,11 +444,14 @@ class ExecutionAuthorizationProof:
         # Session 58: a mission-bound proof can never be missing its request
         # identity (derive refuses to mint one); enforce it here too so a
         # request-less proof is rejected even before the binding comparison.
-        if (
-            str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value
-            and not str(proof.request_id or "").strip()
-        ):
-            return False, "mission-bound proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
+        # Session 66: request-identity completeness is enforced for both
+        # classes; derive refuses to mint either class without one, so a
+        # stripped request identity is a resigned/crafted proof and is
+        # rejected before the comparison regardless of the caller's argument.
+        if not str(proof.request_id or "").strip():
+            if str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value:
+                return False, "mission-bound proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
+            return False, "owner-direct proof is missing its request identity", RejectionCode.PROOF_INCOMPLETE.value
         if request_id is not None and str(request_id) != proof.request_id:
             return False, "execution proof belongs to another request", RejectionCode.PROOF_BINDING_MISMATCH.value
         # Session 59: a mission-bound proof can never be missing its run
@@ -453,11 +469,13 @@ class ExecutionAuthorizationProof:
         # so an empty-tool-call proof is rejected even before the comparison,
         # including when the caller passes tool_call_id=None (the registry
         # boundary does) and would otherwise skip the comparison entirely.
-        if (
-            str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value
-            and not str(getattr(proof, "tool_call_id", "") or "").strip()
-        ):
-            return False, "mission-bound proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
+        # Session 66: tool-call-identity completeness is enforced for both
+        # classes (the owner-direct class included) even when the caller passes
+        # tool_call_id=None, exactly like the Session 64 mission-bound guard.
+        if not str(getattr(proof, "tool_call_id", "") or "").strip():
+            if str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value:
+                return False, "mission-bound proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
+            return False, "owner-direct proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
         if tool_call_id is not None and str(tool_call_id) != proof.tool_call_id:
             return False, "execution proof belongs to another tool call", RejectionCode.PROOF_BINDING_MISMATCH.value
         if run_id is not None and str(run_id) != str(getattr(proof, "run_id", "") or ""):
