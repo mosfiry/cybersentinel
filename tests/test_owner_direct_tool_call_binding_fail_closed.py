@@ -94,10 +94,14 @@ def test_derive_rejects_whitespace_tool_call_id(tmp_path, monkeypatch):
 
 def test_derive_rejects_whitespace_request_id(tmp_path, monkeypatch):
     _register_status(monkeypatch, [])
-    decision = _owner_decision(tmp_path, monkeypatch)
+    # The decision must carry the same (whitespace) request identity so the
+    # decision binding passes and the request completeness guard is reached;
+    # otherwise the established decision-binding precedence classifies first.
+    decision = _owner_decision(tmp_path, monkeypatch, request_id="   ")
     with pytest.raises(PermissionError) as excinfo:
         OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="   ", tool_call_id="req-owner:status")
     assert excinfo.value.code == RejectionCode.PROOF_INCOMPLETE.value
+    assert "request identity" in str(excinfo.value)
 
 
 def test_derive_decision_binding_precedence_over_tool_call_completeness(tmp_path, monkeypatch):
@@ -194,9 +198,11 @@ def test_owner_direct_tool_call_binding_drift_guard():
     assert "owner-direct proof derivation requires a non-empty tool-call identity" in derive_src
     assert "owner-direct proof is missing its tool-call identity" in verify_src
     assert "owner-direct proof is missing its request identity" in verify_src
-    # the owner-direct derive branch must strip its request identity
-    owner_branch = derive_src.split("owner-direct proof requires the request identity")[1]
-    assert 'if not str(request_id or "").strip():' in owner_branch
-    # and the completeness guards must not be class-restricted anymore
+    # the derive layer strips both identities in both classes
+    assert derive_src.count('if not str(request_id or "").strip():') == 2
+    assert derive_src.count('if not str(tool_call_id or "").strip():') == 2
+    # and the verify completeness guards must not be class-restricted anymore
     assert "and not str(proof.request_id" not in verify_src
     assert "and not str(getattr(proof, \"tool_call_id\"" not in verify_src
+    assert verify_src.count("owner-direct proof is missing its tool-call identity") == 1
+    assert verify_src.count("owner-direct proof is missing its request identity") == 1

@@ -8,8 +8,9 @@ tool-call identity when the caller supplied one (the registry boundary passes
 tool_call_id=None), so the binding was carried in the signed payload but
 enforced nowhere. This battery pins the deepest-layer contract: no
 MISSION_BOUND proof may ever be minted or re-validated without a live,
-non-empty tool-call identity. OWNER_DIRECT is structurally untouched (its
-branch never checks tool-call identity, by design).
+non-empty tool-call identity. (Session 66 extends the same completeness
+contract to the OWNER_DIRECT class; the branch-specific test below was updated
+to the new contract.)
 
 Every rejection case is derivation/validation-side: no tool handler is ever
 reached.
@@ -134,16 +135,24 @@ def _owner_decision(tmp_path, monkeypatch, *, tool="status", argument=None, requ
     return authorize_tool([tool, argument], context=context)
 
 
-def test_owner_direct_branch_structurally_untouched(tmp_path, monkeypatch):
-    # OWNER_DIRECT derive with no tool_call_id kwarg at all still mints.
+def test_owner_direct_branch_requires_tool_call_identity(tmp_path, monkeypatch):
+    # Session 66 contract: the OWNER_DIRECT branch enforces the same
+    # completeness contract. A derive with no tool_call_id kwarg fails closed;
+    # a derive with a live tool-call identity mints and binds it.
     decision = _owner_decision(tmp_path, monkeypatch)
     assert decision.allowed and decision.decision is not None
+    with pytest.raises(ExecutionProofError, match=RejectionCode.PROOF_INCOMPLETE.value) as exc:
+        ExecutionAuthorizationProof.derive(
+            execution_class="OWNER_DIRECT", mission_id="", tool="status", argument=None,
+            decision=decision.decision, request_id="req-direct",
+        )
+    assert "tool-call identity" in exc.value.reason
     proof = ExecutionAuthorizationProof.derive(
         execution_class="OWNER_DIRECT", mission_id="", tool="status", argument=None,
-        decision=decision.decision, request_id="req-direct",
+        decision=decision.decision, request_id="req-direct", tool_call_id="req-direct:status",
     )
     assert proof.execution_class == "OWNER_DIRECT"
-    assert proof.tool_call_id == ""
+    assert proof.tool_call_id == "req-direct:status"
 
 
 def test_verify_accepts_live_proof_with_and_without_caller_tool_call(tmp_path):
@@ -216,3 +225,8 @@ def test_tool_call_binding_proof_layer_drift_guard():
     # (derive/verify guard + validate_against_mission gate, both Session 59).
     assert src.count("is missing its execution run identity") == 2
     assert src.count("requires a non-empty request identity") == 1
+    # Session 66: the owner-direct class carries the same completeness
+    # contract at derive and verify (one anchor each).
+    assert src.count("owner-direct proof derivation requires a non-empty tool-call identity") == 1
+    assert src.count("owner-direct proof is missing its tool-call identity") == 1
+    assert src.count("owner-direct proof is missing its request identity") == 1
