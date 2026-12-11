@@ -476,6 +476,24 @@ class ExecutionAuthorizationProof:
             if str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value:
                 return False, "mission-bound proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
             return False, "owner-direct proof is missing its tool-call identity", RejectionCode.PROOF_INCOMPLETE.value
+        # B3-C5 second-pass attacker review (Session 67): the scope binding is
+        # a mandatory field of every mission-bound proof (derive always mints
+        # the canonical fingerprint of the scope snapshot), but verify() never
+        # checked its completeness: a resigned proof with a stripped
+        # scope_hash passed this gate (the registry boundary runs verify()
+        # only for the mission-bound class and passes no live scope), the same
+        # vacuity class Sessions 59/64 closed for run/tool-call identity.
+        # validate_against_mission compares the scope against the live
+        # mission, but the registry gate is the final line of defense for any
+        # direct caller, so completeness is enforced here too. Fail closed
+        # after the other completeness guards so the established taxonomy
+        # keeps precedence. (The owner-direct class binds its scope at the
+        # registry boundary by equality, Session 62, and is untouched here.)
+        if (
+            str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) == ExecutionClass.MISSION_BOUND.value
+            and not str(getattr(proof, "scope_hash", "") or "").strip()
+        ):
+            return False, "mission-bound proof is missing its scope binding", RejectionCode.PROOF_INCOMPLETE.value
         if tool_call_id is not None and str(tool_call_id) != proof.tool_call_id:
             return False, "execution proof belongs to another tool call", RejectionCode.PROOF_BINDING_MISMATCH.value
         if run_id is not None and str(run_id) != str(getattr(proof, "run_id", "") or ""):
