@@ -214,6 +214,7 @@ def test_boundary_end_to_end_green_with_live_scope(tmp_path):
     """Regression: the production mission-bound path (live scope snapshot) is
     unaffected by the tightening."""
     mission = _mission(_runtime(tmp_path))
+    mission.progress["model_run_id"] = "run-live"
     proof = MissionExecutionBoundary.derive(mission, tool="status", argument=None, tool_call_id="call_x")
     ok, reason, code = ExecutionAuthorizationProof.verify(proof, name="status", argument=None, mission_id=mission.mission_id, request_id=mission.request_id, run_id="run-live")
     assert ok, reason
