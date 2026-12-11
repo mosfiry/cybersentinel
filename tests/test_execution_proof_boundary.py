@@ -442,12 +442,12 @@ def test_owner_direct_proof_requires_typed_decision_and_request_identity(tmp_pat
     # No typed AuthorizationDecision -> there is no authorization to derive
     # evidence from.
     with pytest.raises(ExecutionProofError) as e_decision:
-        OwnerDirectBoundary.derive(tool="status", argument=None, decision=None, request_id="req-owner")
+        OwnerDirectBoundary.derive(tool="status", argument=None, decision=None, request_id="req-owner", tool_call_id="test:owner-call")
     assert e_decision.value.code == RejectionCode.PROOF_INCOMPLETE.value
     # Missing request identity -> the proof cannot be bound to a request (or
     # the decision itself refuses the mismatched request identity).
     with pytest.raises(ExecutionProofError) as e_request:
-        OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="")
+        OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="", tool_call_id="test:owner-call")
     assert e_request.value.code in {RejectionCode.PROOF_INCOMPLETE.value, RejectionCode.PROOF_BINDING_MISMATCH.value}
     # A mission authorization snapshot can never be smuggled into an
     # owner-direct proof: the class forbids carrying mission authority.
@@ -493,7 +493,7 @@ def test_execution_class_mismatch_owner_direct_proof_in_mission_bound_call(tmp_p
     decision = _owner_decision(tmp_path, monkeypatch)
     from security.execution_boundary import OwnerDirectBoundary
 
-    owner_proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner")
+    owner_proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", tool_call_id="test:owner-call")
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
     # Presenting mission governance kwargs re-classifies the call as
@@ -525,7 +525,7 @@ def test_registry_binds_proof_to_the_supplied_authorization_decision(tmp_path, m
     decision_b = _owner_decision(tmp_path, monkeypatch, request_id="req-b")
     from security.execution_boundary import OwnerDirectBoundary
 
-    proof_a = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision_a.decision, request_id="req-a")
+    proof_a = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision_a.decision, request_id="req-a", tool_call_id="test:owner-call")
     # Substituting decision B for a proof derived from decision A must be
     # rejected: the proof is bound to exactly one canonical decision.
     with pytest.raises(PermissionError) as excinfo:

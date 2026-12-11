@@ -42,7 +42,7 @@ def test_forged_authorization_decision_cannot_cross_tool_boundary():
         execute("status", authorization_decision=forged)
     # A forged decision can never mint the proof the boundary requires.
     with pytest.raises(ExecutionProofError) as excinfo:
-        OwnerDirectBoundary.derive(tool="status", argument=None, decision=forged, request_id="r1")
+        OwnerDirectBoundary.derive(tool="status", argument=None, decision=forged, request_id="r1", tool_call_id="test:owner-call")
     assert excinfo.value.code in {"PROOF_BINDING_MISMATCH", "PROOF_INVALID"}
 
 
@@ -86,7 +86,7 @@ def test_authorization_decision_is_bound_to_request_identity():
     decision = AuthorizationDecision.issue(context, allowed=True, reason="authorized", tool="status", risk_class="read")
     from security.execution_boundary import OwnerDirectBoundary
 
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision, request_id="mission-1")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision, request_id="mission-1", tool_call_id="test:owner-call")
     with pytest.raises(PermissionError, match="PROOF_BINDING_MISMATCH"):
         execute("status", authorization_decision=decision, request_id="mission-2", execution_proof=proof, execution_class="OWNER_DIRECT")
 

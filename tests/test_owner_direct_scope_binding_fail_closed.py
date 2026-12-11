@@ -82,7 +82,7 @@ def test_owner_direct_scope_bound_proof_executes_with_its_own_scope(tmp_path, mo
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A, tool_call_id="test:owner-call")
     assert proof.scope_hash == _fingerprint(SCOPE_A)
     result = registry_execute(
         "status",
@@ -101,7 +101,7 @@ def test_owner_direct_scope_replay_with_substituted_scope_is_rejected(tmp_path, 
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A, tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
@@ -119,7 +119,7 @@ def test_owner_direct_proof_with_scope_cannot_execute_without_scope(tmp_path, mo
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A, tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
@@ -137,7 +137,7 @@ def test_owner_direct_proof_without_scope_cannot_acquire_scope_at_execution(tmp_
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=None)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=None, tool_call_id="test:owner-call")
     assert proof.scope_hash == _fingerprint({})
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
@@ -157,7 +157,7 @@ def test_resigned_proof_with_forged_empty_scope_binding_is_rejected(tmp_path, mo
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=SCOPE_A, tool_call_id="test:owner-call")
     forged = _resign(dataclasses.replace(proof, scope_hash=""))
     assert forged._computed_binding_hash() == forged.execution_binding_hash
     with pytest.raises(PermissionError) as excinfo:
@@ -178,7 +178,7 @@ def test_owner_direct_unscoped_execution_path_still_works(tmp_path, monkeypatch)
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=None)
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", scope_context=None, tool_call_id="test:owner-call")
     result = registry_execute(
         "status",
         authorization_decision=decision.decision,
@@ -197,7 +197,7 @@ def test_scope_rejection_precedes_handler_and_decision_binding_still_enforced(tm
     _register_status(monkeypatch, calls)
     decision_a = _owner_decision(tmp_path, monkeypatch, request_id="req-a")
     decision_b = _owner_decision(tmp_path, monkeypatch, request_id="req-b")
-    proof_a = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision_a.decision, request_id="req-a", scope_context=SCOPE_A)
+    proof_a = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision_a.decision, request_id="req-a", scope_context=SCOPE_A, tool_call_id="test:owner-call")
     # Substituted decision: rejected before any handler (existing contract).
     with pytest.raises(PermissionError):
         registry_execute(

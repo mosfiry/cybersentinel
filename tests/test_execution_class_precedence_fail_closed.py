@@ -120,7 +120,7 @@ def test_owner_direct_happy_path_without_mission_kwargs_unchanged(tmp_path, monk
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct", tool_call_id="test:owner-call")
     result = registry_execute(
         "status",
         authorization_decision=decision.decision,
@@ -141,7 +141,7 @@ def test_downgrade_via_class_label_with_mission_snapshot_rejected(tmp_path, monk
     _register_status(monkeypatch, calls)
     mission = _mission(_runtime(tmp_path))
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct", tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
@@ -163,7 +163,7 @@ def test_downgrade_via_mission_id_kwarg_rejected(tmp_path, monkeypatch):
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct", tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
@@ -182,7 +182,7 @@ def test_downgrade_via_workspace_kwarg_rejected(tmp_path, monkeypatch):
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct", tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
@@ -239,7 +239,7 @@ def test_unknown_class_label_without_mission_kwargs_still_class_mismatches(tmp_p
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
-    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct")
+    proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-direct", tool_call_id="test:owner-call")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
             "status",
