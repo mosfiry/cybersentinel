@@ -120,7 +120,7 @@ def _owner_direct_proof(context, *, tool, argument=None, request_id=None):
         argument=argument,
         decision=decision,
         execution_class="OWNER_DIRECT",
-    )
+     tool_call_id="test:owner-call")
     return decision, proof
 
 

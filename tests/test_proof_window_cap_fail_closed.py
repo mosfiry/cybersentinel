@@ -123,7 +123,7 @@ def test_derive_clamps_inflated_ttl_for_owner_direct(tmp_path, monkeypatch):
         argument=None,
         ttl_seconds=10**9,
         decision=decision_bundle.decision,
-    )
+     tool_call_id="test:owner-call")
     assert _window_seconds(proof) <= MAX_PROOF_VALIDITY_SECONDS
 
 
