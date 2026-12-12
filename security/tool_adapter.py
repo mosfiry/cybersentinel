@@ -342,6 +342,14 @@ class ToolAdapter:
                 rejection_code=RejectionCode.EXECUTION_CLASS_MISMATCH.value,
             )
         mission_bound = request.execution_class == ExecutionClass.MISSION_BOUND.value
+        # Session 68 (part 2): the owner-direct gate compares the proof's
+        # tool-call identity against the same live identity the registry gate
+        # compares, minted deterministically from the request itself (request
+        # identity + tool) and NEVER from the proof object. Without it the
+        # comparison was skipped entirely (tool_call_id=None) and a signed
+        # owner-direct proof minted for a different tool call executed at
+        # this one. Mission-bound semantics are unchanged (the mission gate
+        # binds request/run/plan/scope against the live mission).
         ok, reason, code = ExecutionAuthorizationProof.verify(
             proof,
             name=request.tool,
@@ -349,6 +357,7 @@ class ToolAdapter:
             mission_id=request.mission_id if mission_bound else None,
             request_id=request.request_id or None,
             run_id=request.run_id if mission_bound else None,
+            tool_call_id=None if mission_bound else f"{request.request_id}:{request.tool}",
         )
         if not ok:
             raise ToolAdapterError(AdapterPhase.AUTHORIZE, _classify_rejection(code), reason, tool=request.tool, rejection_code=code)
@@ -465,6 +474,11 @@ class ToolAdapter:
             except Exception as exc:  # handler-side failure after submission
                 raise ToolAdapterError(AdapterPhase.EXECUTE, AdapterErrorCode.EXECUTION_FAILED, str(exc), tool=request.tool) from None
         try:
+            # Session 68 (part 2): the live tool-call identity reaches the
+            # registry verification gate. It is minted from the request
+            # (request identity + tool) -- a source independent of the proof
+            # object -- mirroring the engine and task-runtime call sites, so
+            # a proof bound to a different tool call cannot execute here.
             return tools.registry.execute(
                 request.tool,
                 request.argument,
@@ -472,6 +486,7 @@ class ToolAdapter:
                 authorization_decision=request.authorization_decision,
                 execution_proof=request.execution_proof,
                 execution_class=ExecutionClass.OWNER_DIRECT.value,
+                tool_call_id=f"{request.request_id}:{request.tool}",
                 timeout=prepared.timeout,
             )
         except PermissionError as exc:
