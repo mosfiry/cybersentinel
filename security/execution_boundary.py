@@ -114,7 +114,8 @@ class OwnerDirectBoundary:
     def execute(*, tool: str, argument: Any, decision: Any, request_id: str, tool_call_id: str = "", scope_context: Any = None, execute: Any = None, **kwargs: Any) -> Any:
         from tools.registry import execute as registry_execute
         proof = OwnerDirectBoundary.derive(tool=tool, argument=argument, decision=decision, request_id=request_id, tool_call_id=tool_call_id, scope_context=scope_context)
-        return (execute or registry_execute)(tool, argument, authorization_decision=decision, scope_context=scope_context, request_id=request_id, execution_proof=proof, execution_class=ExecutionClass.OWNER_DIRECT.value, **kwargs)
+        # Session 68: the live tool-call identity reaches the registry gate.
+        return (execute or registry_execute)(tool, argument, authorization_decision=decision, scope_context=scope_context, request_id=request_id, execution_proof=proof, execution_class=ExecutionClass.OWNER_DIRECT.value, tool_call_id=tool_call_id, **kwargs)
 
 
 __all__ = ["MissionExecutionBoundary", "OwnerDirectBoundary"]

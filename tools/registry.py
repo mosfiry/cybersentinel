@@ -1724,7 +1724,7 @@ def get_tool(name: str) -> ToolSpec | None:
     return REGISTRY.get(name)
 
 
-def execute(name: str, argument: str | None = None, *, timeout: int | None = None, authorization_decision: Any = None, scope_context: dict[str, Any] | None = None, request_id: str | None = None, mission_authorization: Any = None, workspace: Any = None, evidence_store: Any = None, mission_id: str | None = None, target_identity: str | None = None, execution_proof: Any = None, execution_class: str | None = None, execution_run_id: str | None = None):
+def execute(name: str, argument: str | None = None, *, timeout: int | None = None, authorization_decision: Any = None, scope_context: dict[str, Any] | None = None, request_id: str | None = None, mission_authorization: Any = None, workspace: Any = None, evidence_store: Any = None, mission_id: str | None = None, target_identity: str | None = None, execution_proof: Any = None, execution_class: str | None = None, execution_run_id: str | None = None, tool_call_id: str | None = None):
     spec = get_tool(name)
     if spec is None:
         raise ValueError("unknown tool")
@@ -1758,7 +1758,16 @@ def execute(name: str, argument: str | None = None, *, timeout: int | None = Non
         )
     if execution_proof is None:
         raise PermissionError(f"{RejectionCode.PROOF_REQUIRED.value}: {resolved_class} execution requires an ExecutionAuthorizationProof")
-    proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.verify(execution_proof, name=name, argument=argument, mission_id=mission_id, request_id=request_id, run_id=execution_run_id)
+    # Session 68: the live tool-call identity reaches the verification gate.
+    # The proof's tool_call_id was signed (and completeness-enforced, S64/S66)
+    # but never COMPARED at this boundary because no live value was passed in:
+    # a signed owner-direct proof minted for tool call A could execute at tool
+    # call B (same tool, arguments, decision, scope and request identity) with
+    # the comparison skipped entirely. verify() compares whenever a live
+    # identity is supplied (established kwarg semantics); the production
+    # owner-direct call sites now supply the identity minted outside the
+    # proof object itself.
+    proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.verify(execution_proof, name=name, argument=argument, mission_id=mission_id, request_id=request_id, run_id=execution_run_id, tool_call_id=tool_call_id)
     if not proof_ok:
         raise PermissionError(f"{proof_code}: {proof_reason}")
     if str(getattr(execution_proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) != resolved_class:

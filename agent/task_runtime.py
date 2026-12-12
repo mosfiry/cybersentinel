@@ -41,8 +41,11 @@ class AgentTaskRuntime:
         # request identity there is no authorization to derive evidence from
         # and the canonical boundary rejects (PROOF_INCOMPLETE).
         request_id = str(getattr(authorization_context, "request_id", "") or "")
-        proof = OwnerDirectBoundary.derive(tool=name, argument=argument, decision=authorization_decision, request_id=request_id, tool_call_id=f"{request_id}:{name}", scope_context=scope_context if isinstance(scope_context, dict) else None)
-        return {"ok": True, "result": execute_tool(name, argument, authorization_decision=authorization_decision, scope_context=scope_context, request_id=request_id or None, execution_proof=proof)}
+        # Session 68: the live tool-call identity is minted outside the proof
+        # object and handed to the registry verification gate.
+        tool_call_identity = f"{request_id}:{name}"
+        proof = OwnerDirectBoundary.derive(tool=name, argument=argument, decision=authorization_decision, request_id=request_id, tool_call_id=tool_call_identity, scope_context=scope_context if isinstance(scope_context, dict) else None)
+        return {"ok": True, "result": execute_tool(name, argument, authorization_decision=authorization_decision, scope_context=scope_context, request_id=request_id or None, execution_proof=proof, tool_call_id=tool_call_identity)}
 
     @staticmethod
     def _schemas() -> list[dict[str, Any]]:
@@ -221,7 +224,8 @@ class AgentTaskRuntime:
                 # Owner-direct proof bound to this exact tool call, decision,
                 # scope context and task request identity.
                 proof = OwnerDirectBoundary.derive(tool=call.name, argument=argument, decision=decision.decision, request_id=task.request_id, tool_call_id=call.call_id, scope_context=scope_context)
-                result = {"ok": True, "result": execute_tool(call.name, argument, authorization_decision=decision.decision, scope_context=scope_context, request_id=task.request_id, execution_proof=proof)}
+                # Session 68: the live per-call identity reaches the gate.
+                result = {"ok": True, "result": execute_tool(call.name, argument, authorization_decision=decision.decision, scope_context=scope_context, request_id=task.request_id, execution_proof=proof, tool_call_id=call.call_id)}
             else:
                 result = self.executor(f"Owner {call.name}" + (f" {argument}" if argument else ""), owner_session_token=owner_session_token, owner_session_id=owner_session_id, scope_context=scope_context, authorization_context=authorization_context, authorization_decision=decision.decision)
             result = result if isinstance(result, dict) else {"ok": True, "result": result}

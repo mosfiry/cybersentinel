@@ -172,6 +172,9 @@ def _handle_once(text, source="web", owner_session_token=None, request_id=None, 
             # derived from the typed AuthorizationDecision that already
             # authorized this exact tool call. Without a decision there is no
             # authorization to derive evidence from and the registry rejects.
+            # Session 68: the live tool-call identity is minted here, outside
+            # the proof object, and handed to the registry verification gate.
+            tool_call_identity = f"{request_id}:{final_plan_hash}:{name}"
             proof = None
             if decision_for_tool is not None:
                 proof = OwnerDirectBoundary.derive(
@@ -179,10 +182,10 @@ def _handle_once(text, source="web", owner_session_token=None, request_id=None, 
                     argument=argument,
                     decision=decision_for_tool,
                     request_id=request_id,
-                    tool_call_id=f"{request_id}:{final_plan_hash}:{name}",
+                    tool_call_id=tool_call_identity,
                     scope_context=scope_context if isinstance(scope_context, dict) else None,
                 )
-            result = execute(name, argument, authorization_decision=decision_for_tool, scope_context=scope_context, request_id=request_id, execution_proof=proof)
+            result = execute(name, argument, authorization_decision=decision_for_tool, scope_context=scope_context, request_id=request_id, execution_proof=proof, tool_call_id=tool_call_identity if proof is not None else None)
             if name == "red_team_assess" and isinstance(result, dict):
                 result["critic"] = critique(result).to_dict()
                 save_reasoning_memory(request_id, result, result["critic"])
