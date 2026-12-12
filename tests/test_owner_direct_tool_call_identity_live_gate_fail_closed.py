@@ -58,12 +58,21 @@ def _register_status(monkeypatch, calls):
     monkeypatch.setitem(tools.registry.REGISTRY, "status", ToolSpec("status", "test probe", "read", True, None, fake_handler))
 
 
-def _derive(decision, *, tool_call_id):
+def _code(exc) -> str:
+    """Registry rejections are PermissionError with the classified code as the
+    message prefix; derive() rejections carry a typed .code attribute."""
+    code = getattr(exc, "code", None)
+    if code:
+        return str(code)
+    return str(exc).split(":", 1)[0]
+
+
+def _derive(decision, *, tool_call_id, request_id="req-live"):
     return OwnerDirectBoundary.derive(
         tool="status",
         argument=None,
         decision=decision.decision,
-        request_id="req-live",
+        request_id=request_id,
         tool_call_id=tool_call_id,
     )
 
@@ -84,7 +93,7 @@ def test_proof_for_call_a_rejected_at_live_call_b(tmp_path, monkeypatch):
             execution_proof=proof,
             tool_call_id="req-live:call-B",
         )
-    assert excinfo.value.code == RejectionCode.PROOF_BINDING_MISMATCH.value
+    assert _code(excinfo.value) == RejectionCode.PROOF_BINDING_MISMATCH.value
     assert "another tool call" in str(excinfo.value)
     assert calls == []
 
@@ -125,7 +134,7 @@ def test_empty_live_identity_cannot_match_a_bound_proof(tmp_path, monkeypatch):
                 execution_proof=proof,
                 tool_call_id=live,
             )
-        assert excinfo.value.code == RejectionCode.PROOF_BINDING_MISMATCH.value
+        assert _code(excinfo.value) == RejectionCode.PROOF_BINDING_MISMATCH.value
     assert calls == []
 
 
@@ -151,7 +160,7 @@ def test_stripped_proof_identity_rejected_even_without_live_identity(tmp_path, m
             request_id="req-live",
             execution_proof=stripped,
         )
-    assert excinfo.value.code == RejectionCode.PROOF_INCOMPLETE.value
+    assert _code(excinfo.value) == RejectionCode.PROOF_INCOMPLETE.value
     assert calls == []
 
 
@@ -162,7 +171,7 @@ def test_cross_call_replay_with_stolen_decision_rejected(tmp_path, monkeypatch):
     calls = []
     _register_status(monkeypatch, calls)
     decision_a = _owner_decision(tmp_path, monkeypatch, request_id="req-A")
-    proof = _derive(decision_a, tool_call_id="req-A:call-A")
+    proof = _derive(decision_a, tool_call_id="req-A:call-A", request_id="req-A")
     decision_b = _owner_decision(tmp_path, monkeypatch, request_id="req-B")
     with pytest.raises(PermissionError) as excinfo:
         registry_execute(
@@ -173,7 +182,7 @@ def test_cross_call_replay_with_stolen_decision_rejected(tmp_path, monkeypatch):
             execution_proof=proof,
             tool_call_id="req-B:call-A",
         )
-    assert excinfo.value.code == RejectionCode.PROOF_BINDING_MISMATCH.value
+    assert _code(excinfo.value) == RejectionCode.PROOF_BINDING_MISMATCH.value
     assert "another request" in str(excinfo.value)
     assert calls == []
 
@@ -204,7 +213,7 @@ def test_expired_proof_precedence_over_live_identity_mismatch(tmp_path, monkeypa
             execution_proof=expired,
             tool_call_id="req-live:call-B",
         )
-    assert excinfo.value.code == RejectionCode.PROOF_EXPIRED.value
+    assert _code(excinfo.value) == RejectionCode.PROOF_EXPIRED.value
     assert calls == []
 
 
