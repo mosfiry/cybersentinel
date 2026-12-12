@@ -144,25 +144,25 @@ def test_owner_direct_decision_from_another_request_is_rejected(tmp_path, monkey
     assert RejectionCode.PROOF_BINDING_MISMATCH.value in str(excinfo.value) or "AuthorizationDecision" in str(excinfo.value)
 
 
-def test_owner_direct_replay_within_ttl_is_documented_single_run_semantics(tmp_path, monkeypatch, counting_status):
-    """Characterization (NOT a defect claim): proofs are multi-use inside their TTL.
-
-    This is the documented Case 15 architecture decision: replay resistance
-    comes from exact tool/argument/mission/request/run binding, lifecycle
-    revision pinning, snapshot rotation and registry re-verification. The
-    review fix above closes the strictly worse variant of this window: a
-    replay that carried NO decision at all. Replay WITH the same valid
-    decision remains possible within the TTL and the 300s decision lifetime;
-    a single-use ledger requires a durable nonce store (deferred to the
-    Owner). This test pins the honest boundary so any accidental tightening
-    or widening is noticed.
+def test_owner_direct_replay_within_ttl_is_closed_single_use(tmp_path, monkeypatch, counting_status):
+    """Session 69 (Case 15, Owner decision): the deferred single-use ledger is
+    now implemented. Every proof carries a unique random signed nonce and the
+    registry atomically consumes it immediately before the handler is
+    submitted, so a proof executes exactly once even inside its TTL: the
+    second execution of the same proof is rejected PROOF_REPLAY and never
+    reaches the handler. The existing exact tool/argument/mission/request/run
+    binding, lifecycle revision pinning, snapshot rotation and registry
+    re-verification stay proven by the tests above; single-use consumption is
+    layered on top of them, never instead of them.
     """
     decision = _owner_decision(tmp_path, monkeypatch)
     proof = OwnerDirectBoundary.derive(tool="status", argument=None, decision=decision.decision, request_id="req-owner", tool_call_id="call_od4")
-    for _ in range(2):
-        result = registry_execute("status", None, authorization_decision=decision.decision, request_id="req-owner", execution_proof=proof, execution_class=ExecutionClass.OWNER_DIRECT.value)
-        assert result["ok"] is True
-    assert counting_status.calls == 2
+    result = registry_execute("status", None, authorization_decision=decision.decision, request_id="req-owner", execution_proof=proof, execution_class=ExecutionClass.OWNER_DIRECT.value)
+    assert result["ok"] is True
+    with pytest.raises(PermissionError) as excinfo:
+        registry_execute("status", None, authorization_decision=decision.decision, request_id="req-owner", execution_proof=proof, execution_class=ExecutionClass.OWNER_DIRECT.value)
+    assert str(excinfo.value).startswith(RejectionCode.PROOF_REPLAY.value)
+    assert counting_status.calls == 1
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +241,9 @@ def test_from_dict_unknown_field_is_rejected(tmp_path):
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
     data = _mission_proof(mission, run_id="run-1").to_dict()
-    data["nonce"] = "attacker-minted-nonce"
+    # Session 69: "nonce" is now a real signed proof field (Case 15); the
+    # unknown-field rejection contract is pinned with a genuinely unknown key.
+    data["attacker_minted_field"] = "attacker-minted-value"
     with pytest.raises(TypeError):
         ExecutionAuthorizationProof.from_dict(data)
 

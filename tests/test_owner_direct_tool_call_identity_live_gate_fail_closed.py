@@ -225,17 +225,26 @@ def test_expired_proof_precedence_over_live_identity_mismatch(tmp_path, monkeypa
     assert calls == []
 
 
-def test_proof_reuse_within_same_live_identity_documented(tmp_path, monkeypatch):
-    """Honest scope note: a proof reused for a SECOND execution carrying the
-    SAME live identity still executes -- single-use proof nonces are exactly
-    the Case 15 PLANNED item awaiting the owner decision. This test pins the
-    current behavior so the Case 15 closure flips it deliberately."""
+def test_proof_second_execution_rejected_after_consumption(tmp_path, monkeypatch):
+    """Case 15 closed (Session 69, Owner decision): even for a SECOND
+    execution carrying the SAME live identity, the proof's signed nonce was
+    atomically consumed at the registry gate by the first execution, so the
+    second is rejected PROOF_REPLAY and never reaches the handler."""
     calls = []
     _register_status(monkeypatch, calls)
     decision = _owner_decision(tmp_path, monkeypatch)
     proof = _derive(decision, tool_call_id="req-live:call-A")
-    for _ in range(2):
-        result = registry_execute(
+    result = registry_execute(
+        "status",
+        None,
+        authorization_decision=decision.decision,
+        request_id="req-live",
+        execution_proof=proof,
+        tool_call_id="req-live:call-A",
+    )
+    assert result == {"ok": True, "seen": None}
+    with pytest.raises(PermissionError) as excinfo:
+        registry_execute(
             "status",
             None,
             authorization_decision=decision.decision,
@@ -243,8 +252,8 @@ def test_proof_reuse_within_same_live_identity_documented(tmp_path, monkeypatch)
             execution_proof=proof,
             tool_call_id="req-live:call-A",
         )
-        assert result == {"ok": True, "seen": None}
-    assert calls == [None, None]
+    assert _code(excinfo.value) == RejectionCode.PROOF_REPLAY.value
+    assert calls == [None]
 
 
 def test_owner_direct_boundary_execute_passes_live_identity(tmp_path, monkeypatch):

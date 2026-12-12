@@ -662,24 +662,29 @@ def test_stage_c_replay_after_run_rotation_rejected(tmp_path, counting_handler, 
     assert execute_spy == ["local_process_info"]
 
 
-def test_stage_c_proof_reuse_semantics_within_same_run(tmp_path, counting_handler, execute_spy):
-    """Current chain semantics, documented: a proof is single-RUN bound but
-    not single-USE (no consumption nonce exists in the authorization layers).
-    Reuse inside the SAME run still passes every binding check; any rotation
-    of plan, snapshot, or run invalidates it (proven above and below). This
-    boundary is recorded for the Owner: single-use proof consumption is a
-    deliberate future decision, not an adapter-layer invention."""
+def test_stage_c_proof_single_use_within_same_run(tmp_path, counting_handler, execute_spy):
+    """Session 69 (Case 15, Owner decision): proofs are now single-USE as well
+    as single-RUN bound. The proof's unique signed nonce is atomically
+    consumed at the registry gate, so reuse inside the SAME run reaches the
+    registry but never the handler (PROOF_REPLAY, handler_calls == 1), and
+    any rotation of plan, snapshot, or run keeps classifying first at the
+    runtime gate (PLAN_MISMATCH below fires at adapter authorize, before the
+    consumed proof is even looked at by the registry again)."""
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
     mission.progress["model_run_id"] = "run-1"
     proof = _proof(mission, run_id="run-1")
     first = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof, run_id="run-1"))
-    second = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof, run_id="run-1"))
     assert first.status == "SUCCESS"
-    assert second.status == "SUCCESS"
-    assert counting_handler.calls == 2
+    second = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof, run_id="run-1"))
+    assert second.status == "ERROR"
+    assert second.executed is False
+    assert second.error_state["rejection_code"] == RejectionCode.PROOF_REPLAY.value
+    assert counting_handler.calls == 1
+    # The registry gate was reached (the consumption happens inside it); the
+    # handler was not.
     assert execute_spy == ["local_process_info", "local_process_info"]
-    # But a rotated plan with the SAME proof is rejected on the next reuse.
+    # A rotated plan with the SAME proof still classifies at the runtime gate.
     mission.progress["execution_plan"] = {"plan_fingerprint": "rotated"}
     third = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof, run_id="run-1"))
     assert third.status == "ERROR"
