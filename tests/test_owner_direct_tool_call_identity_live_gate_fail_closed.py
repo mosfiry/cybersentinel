@@ -17,6 +17,13 @@ The repair passes the live identity from every production owner-direct call
 site (core/engine.py, agent/task_runtime.py x2,
 security/execution_boundary.py) into registry.execute -> verify(). Every
 rejection case below asserts handler_calls == 0.
+
+Part 2 (Session 68): the tool adapter's owner-direct gates
+(security/tool_adapter.py authorize + execute) were a fourth production
+owner-direct surface whose comparison was also skipped (tool_call_id=None
+on both verify() and the registry call). The adapter now mints the same
+live identity from the request itself (request identity + tool); the
+adapter tests below prove the cross-call rejection end to end.
 """
 
 from __future__ import annotations
@@ -36,6 +43,7 @@ import tools.registry
 from security.authorization_context import _DECISION_SECRET
 from security.execution_proof import ExecutionAuthorizationProof, RejectionCode
 from security.execution_boundary import OwnerDirectBoundary
+from security.tool_adapter import ToolAdapter, ToolAdapterRequest
 from tools.registry import ToolSpec, execute as registry_execute
 
 
@@ -262,6 +270,113 @@ def test_owner_direct_boundary_execute_passes_live_identity(tmp_path, monkeypatc
     assert proof is not None and proof.tool_call_id == "req-live:call-A"
 
 
+# ---------------------------------------------------------------------------
+# Session 68 (part 2): the tool adapter owner-direct gate
+# ---------------------------------------------------------------------------
+
+
+class _StatusToolAdapter(ToolAdapter):
+    tool_name = "status"
+
+
+def _adapter_status_request(proof, decision, *, request_id="req-live"):
+    return ToolAdapterRequest(
+        tool="status",
+        argument=None,
+        execution_class="OWNER_DIRECT",
+        execution_proof=proof,
+        request_id=request_id,
+        authorization_decision=decision,
+    )
+
+
+def test_adapter_proof_for_call_a_rejected_at_live_call_b(tmp_path, monkeypatch):
+    """Part 2 core adversarial case through the adapter: a correctly signed
+    owner-direct proof minted for tool call A is rejected at the adapter
+    authorize gate because the adapter's live identity (minted from the
+    request, never from the proof) is call B's (handler_calls == 0)."""
+    calls = []
+    _register_status(monkeypatch, calls)
+    decision = _owner_decision(tmp_path, monkeypatch)
+    proof = _derive(decision, tool_call_id="req-live:call-A")
+    result = _StatusToolAdapter().run(_adapter_status_request(proof, decision.decision))
+    assert result.ok is False
+    assert result.executed is False
+    assert result.error_state["rejection_code"] == RejectionCode.PROOF_BINDING_MISMATCH.value
+    assert calls == []
+
+
+def test_adapter_matching_live_identity_executes(tmp_path, monkeypatch):
+    """The adapter's live identity (f"{request_id}:{tool}") matches the proof
+    binding minted for this call: the execution proceeds exactly once."""
+    calls = []
+    _register_status(monkeypatch, calls)
+    decision = _owner_decision(tmp_path, monkeypatch)
+    proof = _derive(decision, tool_call_id="req-live:status")
+    result = _StatusToolAdapter().run(_adapter_status_request(proof, decision.decision))
+    assert result.ok is True
+    assert result.executed is True
+    assert calls == [None]
+
+
+def test_adapter_stripped_proof_identity_rejected(tmp_path, monkeypatch):
+    """Session 66 completeness is preserved at the adapter gate: a resigned
+    proof whose tool-call identity was stripped is rejected PROOF_INCOMPLETE
+    even though the adapter always supplies a live identity."""
+    calls = []
+    _register_status(monkeypatch, calls)
+    decision = _owner_decision(tmp_path, monkeypatch)
+    proof = _derive(decision, tool_call_id="req-live:status")
+    stripped = dataclasses.replace(proof, tool_call_id="")
+    binding = hashlib.sha256(
+        json.dumps(stripped._binding_payload(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+    object.__setattr__(stripped, "execution_binding_hash", binding)
+    object.__setattr__(stripped, "proof_signature", hmac.new(_DECISION_SECRET, binding.encode("utf-8"), hashlib.sha256).hexdigest())
+    result = _StatusToolAdapter().run(_adapter_status_request(stripped, decision.decision))
+    assert result.ok is False
+    assert result.executed is False
+    assert result.error_state["rejection_code"] == RejectionCode.PROOF_INCOMPLETE.value
+    assert calls == []
+
+
+def test_adapter_stolen_proof_from_another_request_rejected(tmp_path, monkeypatch):
+    """A proof minted for request A cannot execute at an adapter call for
+    request B: the request binding classifies before the live tool-call
+    comparison, and before any decision check (handler_calls == 0)."""
+    calls = []
+    _register_status(monkeypatch, calls)
+    decision_a = _owner_decision(tmp_path, monkeypatch, request_id="req-A")
+    proof = _derive(decision_a, tool_call_id="req-A:status", request_id="req-A")
+    decision_b = _owner_decision(tmp_path, monkeypatch, request_id="req-B")
+    result = _StatusToolAdapter().run(_adapter_status_request(proof, decision_b.decision, request_id="req-B"))
+    assert result.ok is False
+    assert result.executed is False
+    assert result.error_state["rejection_code"] == RejectionCode.PROOF_BINDING_MISMATCH.value
+    assert calls == []
+
+
+def test_adapter_registry_gate_rejects_cross_call_even_past_authorize(tmp_path, monkeypatch):
+    """Defense in depth: even if a proof survives the adapter authorize gate
+    (live identity matches), a registry call with a DIFFERENT live identity
+    for the same tool still rejects (handler_calls == 0)."""
+    calls = []
+    _register_status(monkeypatch, calls)
+    decision = _owner_decision(tmp_path, monkeypatch)
+    proof = _derive(decision, tool_call_id="req-live:status")
+    with pytest.raises(PermissionError) as excinfo:
+        registry_execute(
+            "status",
+            None,
+            authorization_decision=decision.decision,
+            request_id="req-live",
+            execution_proof=proof,
+            tool_call_id="req-live:call-B",
+        )
+    assert _code(excinfo.value) == RejectionCode.PROOF_BINDING_MISMATCH.value
+    assert calls == []
+
+
 def test_drift_guard_live_identity_reaches_verify_and_production_sites():
     """Source-level drift guard: the registry signature accepts a live
     tool_call_id, hands it to verify(), and every production owner-direct call
@@ -279,3 +394,6 @@ def test_drift_guard_live_identity_reaches_verify_and_production_sites():
     assert "execution_proof=proof, tool_call_id=call.call_id)" in trt_src
     eb_src = (root / "security" / "execution_boundary.py").read_text(encoding="utf-8")
     assert "execution_class=ExecutionClass.OWNER_DIRECT.value, tool_call_id=tool_call_id," in eb_src
+    ta_src = (root / "security" / "tool_adapter.py").read_text(encoding="utf-8")
+    assert 'tool_call_id=None if mission_bound else f"{request.request_id}:{request.tool}"' in ta_src
+    assert 'tool_call_id=f"{request.request_id}:{request.tool}"' in ta_src
