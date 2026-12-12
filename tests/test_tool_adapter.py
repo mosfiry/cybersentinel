@@ -566,7 +566,7 @@ def _owner_direct_proof_and_decision(tmp_path, request_id="req-od"):
         argument=None,
         decision=decision,
         execution_class="OWNER_DIRECT",
-     tool_call_id="test:owner-call")
+     tool_call_id=f"{request_id}:local_system_info")
     return proof, decision
 
 
