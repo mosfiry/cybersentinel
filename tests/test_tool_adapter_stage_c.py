@@ -486,7 +486,7 @@ def test_stage_c_class_confusion_owner_direct_proof_on_mission_bound_request(tmp
         argument=None,
         decision=decision,
         execution_class="OWNER_DIRECT",
-     tool_call_id="test:owner-call")
+     tool_call_id=f"{request_id}:local_process_info")
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
     result = LOCAL_PROCESS_INFO_ADAPTER.run(_request(mission, proof_od))
@@ -767,7 +767,7 @@ def _owner_direct_proof_and_decision(tmp_path, request_id="req-od"):
         argument=None,
         decision=decision,
         execution_class="OWNER_DIRECT",
-     tool_call_id="test:owner-call")
+     tool_call_id=f"{request_id}:local_process_info")
     return proof, decision
 
 
