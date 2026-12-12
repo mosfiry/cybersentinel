@@ -7,11 +7,27 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import os
 import re
 import sys
+import threading
 
 MAX_ARG_LENGTH = 256
 VALID_RISK_CLASSES = frozenset({"read", "network-read", "state-write", "bounded-exec", "analysis"})
 DEFAULT_TOOL_TIMEOUT = 30
 TOOL_TIMEOUTS = {"run_project_tests": 65, "refresh_intel": 30}
+
+# Session 69 (Case 15): single-use execution proofs. Every derived proof
+# carries a random signed nonce; the registry -- the single trusted execution
+# boundary -- atomically consumes the nonce immediately before the handler is
+# submitted. A proof can therefore execute at most once per process lifetime:
+# the check-and-mark runs under a lock, so concurrent executions of the same
+# proof serialize at this gate and exactly one reaches the handler. There is
+# no caller-visible way to mark, unmark, or seed this ledger: neither the
+# model nor the submitting caller can set consumption state. Honest
+# durability boundary: the ledger is process-local by design (no storage or
+# network changes in scope); a process restart clears it, and legitimate
+# retries are never replays because every production call site derives a
+# fresh proof per call.
+_CONSUMED_PROOF_NONCES: set[str] = set()
+_CONSUME_LOCK = threading.Lock()
 
 
 class ToolTimeout(TimeoutError):
@@ -1843,6 +1859,20 @@ def execute(name: str, argument: str | None = None, *, timeout: int | None = Non
     valid, reason = spec.validate(argument)
     if not valid:
         raise ValueError(reason)
+    # Session 69 (Case 15): atomic single-use consumption. This runs after
+    # every authorization gate and immediately before the handler submission,
+    # under a lock: verify and consume can never race, a proof that already
+    # reached a handler can never reach another one, and a rejection here is
+    # classified PROOF_REPLAY from the established taxonomy (previously
+    # defined and unused). A crashed handler consumes its proof: retry is
+    # fail-closed and legitimate retries derive a fresh proof per call.
+    nonce = str(getattr(execution_proof, "nonce", "") or "").strip()
+    if not nonce:
+        raise PermissionError(f"{RejectionCode.PROOF_INCOMPLETE.value}: execution proof is missing its single-use nonce")
+    with _CONSUME_LOCK:
+        if nonce in _CONSUMED_PROOF_NONCES:
+            raise PermissionError(f"{RejectionCode.PROOF_REPLAY.value}: execution proof was already consumed by a previous execution")
+        _CONSUMED_PROOF_NONCES.add(nonce)
     limit = timeout or TOOL_TIMEOUTS.get(name, spec.timeout)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cybersentinel-{name}")
     if name == "run_project_tests":

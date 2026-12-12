@@ -17,6 +17,9 @@ A proof binds exactly one execution to:
 - the exact tool name and canonical argument fingerprint
 - the authorization decision fingerprint (when a decision exists)
 - the mission lifecycle status and lifecycle revision
+- a unique random single-use nonce (Case 15, Session 69): the registry
+  atomically consumes it at the trusted execution boundary, so one derived
+  proof can never reach a handler twice
 
 The tool registry verifies the proof at the execution boundary (validation,
 never policy creation). The runtime re-validates it against the live mission
@@ -34,6 +37,7 @@ from enum import Enum
 import hashlib
 import hmac
 import json
+import uuid
 from typing import Any
 
 from security.authorization_context import _DECISION_SECRET, _fingerprint
@@ -193,6 +197,10 @@ class ExecutionAuthorizationProof:
     proof_signature: str = ""
     snapshot: dict[str, Any] = field(default_factory=dict)
     execution_class: str = "MISSION_BOUND"
+    # Session 69 (Case 15): unique random single-use nonce, minted at derive
+    # time, signed inside the binding payload, consumed atomically at the
+    # trusted execution boundary. Never settable by callers or model output.
+    nonce: str = ""
 
     def _binding_payload(self) -> dict[str, Any]:
         return {
@@ -213,6 +221,7 @@ class ExecutionAuthorizationProof:
             "lifecycle_revision": self.lifecycle_revision,
             "created_at": self.created_at,
             "expires_at": self.expires_at,
+            "nonce": self.nonce,
         }
 
     def _computed_binding_hash(self) -> str:
@@ -245,6 +254,7 @@ class ExecutionAuthorizationProof:
             "lifecycle_revision": self.lifecycle_revision,
             "created_at": self.created_at,
             "expires_at": self.expires_at,
+            "nonce": self.nonce,
             "execution_binding_hash": self.execution_binding_hash,
             "proof_signature": self.proof_signature,
             "snapshot": dict(self.snapshot),
@@ -395,6 +405,7 @@ class ExecutionAuthorizationProof:
             decision_fingerprint=decision_fingerprint,
             execution_class=klass,
             snapshot=embedded,
+            nonce=uuid.uuid4().hex,
         )
         object.__setattr__(proof, "execution_binding_hash", proof._computed_binding_hash())
         object.__setattr__(proof, "proof_signature", hmac.new(_DECISION_SECRET, proof.execution_binding_hash.encode("utf-8"), hashlib.sha256).hexdigest())
@@ -494,6 +505,14 @@ class ExecutionAuthorizationProof:
             and not str(getattr(proof, "scope_hash", "") or "").strip()
         ):
             return False, "mission-bound proof is missing its scope binding", RejectionCode.PROOF_INCOMPLETE.value
+        # Session 69 (Case 15): every proof carries a unique random single-use
+        # nonce signed inside the binding payload. A proof without one can
+        # never be atomically consumed at the execution boundary, so a
+        # resigned proof whose nonce was stripped is rejected here (joining
+        # the completeness guards, before the binding comparisons) -- fail
+        # closed regardless of any live argument.
+        if not str(getattr(proof, "nonce", "") or "").strip():
+            return False, "execution proof is missing its single-use nonce", RejectionCode.PROOF_INCOMPLETE.value
         if tool_call_id is not None and str(tool_call_id) != proof.tool_call_id:
             return False, "execution proof belongs to another tool call", RejectionCode.PROOF_BINDING_MISMATCH.value
         if run_id is not None and str(run_id) != str(getattr(proof, "run_id", "") or ""):
