@@ -1,0 +1,14 @@
+# B3-C5 SESSION 71 CHECKPOINT — Decision-secret scoping documented; Session 70 decision inputs independently verified at source (docs-only)
+
+- Date: 2026-12-12. Branch: security/b3-four-layer-intent. Started from head 43afdbf1fab8 (diagnostics-only above docs 961cbe1f70d0, itself above the green battery c8ff00452a07).
+- MANDATORY RESUME VERIFICATION: diagnostics/ci-961cbe1f70d0.md read directly at head = SUCCESS. The binding verdict for the live code tree remains c8ff00452a07 (green).
+- SCOPE: the Owner decision between ledger options A/B/C (Session 70) is still pending, so NO production change was made. This session's unit is in-scope verification plus the one risk-free improvement cleared in Session 70's ledger (documenting the pinned-secret window).
+- INDEPENDENT SOURCE VERIFICATION (all read at head 43afdbf1fab8, not from prior session records):
+  1. security/authorization_context.py line ~20: _DECISION_SECRET = env CYBERSENTINEL_DECISION_SECRET if set (stable across restarts and processes) else os.urandom(32) per process. Confirmed exactly as recorded in Session 70.
+  2. CYBERSENTINEL_DECISION_SECRET occurrence count = 0 in .env.example, README.md and scripts/ before this commit. Confirmed undocumented.
+  3. tools/registry.py: _CONSUMED_PROOF_NONCES + _CONSUME_LOCK present; the single-use consume gate sits after every authorization gate and immediately before executor submit, with the honest process-local durability comment in place (Session 69/70 contract unchanged).
+  4. security/execution_proof.py: derive mints a uuid4 nonce inside the signed payload, to_dict/from_dict carry the nonce field (from_dict "nonce" is a real field since 9e6543a257b0).
+- PRODUCTION CHANGE (none): only .env.example documentation and checkpoint records. The comment added to .env.example states the honest caveat: setting CYBERSENTINEL_DECISION_SECRET without a persistent nonce ledger (options B/C, Owner decision pending) reopens a cross-process replay window; leave unset for the default single-process deployment.
+- FILES: .env.example (docs-class env example only), docs/runtime/B3_C5_SESSION71_DECISION_SECRET_SCOPE_DOCUMENTATION_CHECKPOINT.md (this file), CHECKPOINT.md (SESSION 71 record appended; length + tail verified before push).
+- INVARIANTS: unchanged — run (S57/S59) + request (S58) + plan (S60) + proof window/structure (S61) + OWNER_DIRECT scope (S62) + capped window (S63) + tool-call MISSION_BOUND (S64) + class precedence (S65) + tool-call OWNER_DIRECT (S66) + mission-bound scope completeness (S67) + single-use proofs (S69) PROVEN; Case 15 durability ledger decision A/B/C PLANNED, awaiting the Owner.
+- NEXT_SESSION_FIRST_ACTION: verify marker ci-<head-sha12> (docs-only above c8ff00452a07 green), then AWAIT the Owner decision between A/B/C before any production change. No B3-C6/Phase A/R2; no main; no reset/rebase/squash/force-push; no secrets in any report.
