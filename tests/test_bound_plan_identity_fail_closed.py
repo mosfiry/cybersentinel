@@ -142,10 +142,16 @@ def test_tampered_action_tool_name_is_rejected(tmp_path):
     assert "bound execution plan is invalid" in reason
 
 
-def test_tampered_arguments_fingerprint_is_rejected(tmp_path):
+def test_tampered_action_arguments_are_rejected(tmp_path):
     mission, proof = _bound_mission_with_proof(tmp_path)
     stored = dict(mission.progress["execution_plan"])
-    stored["actions"] = [dict(stored["actions"][0], arguments_fingerprint="0" * 64)]
+    # Classification B note: tampering arguments_fingerprint alone is
+    # self-healing by construction (ActionIntent recomputes the canonical
+    # fingerprint from the arguments, so the stored mutation is ignored and
+    # the plan reconstructs unchanged). The real tamper is mutating the
+    # arguments themselves: the recomputed fingerprint then diverges from
+    # the stored plan_fingerprint and reconstruction fails closed.
+    stored["actions"] = [dict(stored["actions"][0], arguments={"query": "evil"})]
     mission.progress["execution_plan"] = stored
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
