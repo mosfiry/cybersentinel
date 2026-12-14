@@ -63,9 +63,12 @@ def _durable_consume_nonce(nonce: str) -> None:
         raise PermissionError(
             f"{RejectionCode.PROOF_REPLAY.value}: execution proof was already consumed by a previous execution"
         ) from exc
-    except sqlite3.Error as exc:
+    except Exception as exc:
         # Fail closed: a proof whose consumption cannot be durably recorded
-        # never reaches a handler.
+        # never reaches a handler. Any failure mode of the durable layer
+        # (sqlite errors, import failures, schema drift) is a classified
+        # rejection, never an unclassified exception escaping the boundary.
+        # Only IntegrityError classifies as replay (clause above).
         raise PermissionError(
             f"{RejectionCode.PROOF_INVALID.value}: durable consumption ledger unavailable"
         ) from exc
