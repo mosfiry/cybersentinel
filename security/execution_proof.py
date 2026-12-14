@@ -600,6 +600,30 @@ class ExecutionAuthorizationProof:
             return False, "execution proof is missing its plan binding", RejectionCode.PROOF_INCOMPLETE.value
         if proof_plan != canonical_mission_plan_identity(mission):
             return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
+
+        # Session 73 (B3-H2): the bound canonical plan is verified, not
+        # trusted. The comparison above matches the proof against the stored
+        # plan_fingerprint alone, so a forged or mutated
+        # progress["execution_plan"] dict (fingerprint-only stub, tampered
+        # actions, stripped binding fields) whose fingerprint equals the
+        # proof binding would pass this TOCTOU gate without any check of what
+        # the bound plan actually contains. When a plan is bound, it is
+        # reconstructed through the canonical ExecutionPlan layer: the
+        # recomputed fingerprint must equal both the stored one (verified
+        # inside reconstruct_execution_plan) and the proof binding. Any
+        # reconstruction failure or identity divergence is PLAN_MISMATCH,
+        # fail closed, before any executor is reached. Missions without a
+        # bound plan (legacy slice compatibility) are unaffected.
+        stored_progress = getattr(mission, "progress", None)
+        stored_plan = stored_progress.get("execution_plan") if isinstance(stored_progress, dict) else None
+        if isinstance(stored_plan, dict) and stored_plan:
+            try:
+                from security.execution_plan_runtime import reconstruct_execution_plan
+                reconstructed_plan = reconstruct_execution_plan(stored_plan)
+            except (PermissionError, KeyError, TypeError, ValueError) as exc:
+                return False, "bound execution plan is invalid: " + str(exc), RejectionCode.PLAN_MISMATCH.value
+            if reconstructed_plan.plan_fingerprint != proof_plan:
+                return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
         progress = getattr(mission, "progress", None)
         live_run = str((progress.get("model_run_id") if isinstance(progress, dict) else "") or ((progress.get("execution_run_id") if isinstance(progress, dict) else "")) or "")
         proof_run = str(getattr(proof, "run_id", "") or "")
