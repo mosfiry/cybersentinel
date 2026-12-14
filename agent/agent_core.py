@@ -228,9 +228,9 @@ class AgentCore:
             proof = MissionExecutionBoundary.derive(mission, tool=step.action, argument=argument, decision=decision.decision, tool_call_id=action_id)
             mission.emit(EventType.PROOF_CREATED, data={"tool_call_id": action_id, "proof_fingerprint": proof.proof_fingerprint, "snapshot_hash": proof.snapshot_hash, "plan_hash": proof.plan_hash})
             # Session 73 (B3-H2): the live gate is the canonical boundary, which
-        # additionally reconstructs the bound ExecutionPlan (verified, not
-        # trusted) before accepting the proof verdict.
-        proof_ok, proof_reason, proof_code = MissionExecutionBoundary.validate(proof, mission)
+            # additionally reconstructs the bound ExecutionPlan (verified, not
+            # trusted) before accepting the proof verdict.
+            proof_ok, proof_reason, proof_code = MissionExecutionBoundary.validate(proof, mission)
             mission.emit(EventType.PROOF_VERIFIED, data={"tool_call_id": action_id, "allowed": proof_ok, "reason": proof_reason})
             if not proof_ok:
                 mission.emit(EventType.EXECUTION_REJECTED, data={"tool_call_id": action_id, "code": proof_code, "reason": proof_reason})
