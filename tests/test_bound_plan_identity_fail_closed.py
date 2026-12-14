@@ -217,6 +217,16 @@ def test_legacy_mission_without_bound_plan_is_unaffected(tmp_path):
     assert ok, (reason, code)
 
 
+def test_live_paths_route_through_the_boundary_guard():
+    """Drift guard: every live proof gate calls the canonical boundary."""
+    import agent.agent_core as agent_core_module
+    import agent.mission_runtime as mission_runtime_module
+
+    src = inspect.getsource(mission_runtime_module) + inspect.getsource(agent_core_module)
+    assert src.count("MissionExecutionBoundary.validate(proof, mission)") >= 3
+    assert "ExecutionAuthorizationProof.validate_against_mission(proof, mission)" not in src
+
+
 def test_bound_plan_identity_drift_guard():
     """Structural drift guard: the reconstruction guard must stay in the gate."""
     src = inspect.getsource(eb_module)

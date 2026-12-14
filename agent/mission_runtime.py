@@ -503,7 +503,11 @@ class MissionRuntime:
                             progress["tool_results"].append(result.to_dict())
                             continue
                         try:
-                            proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+                            # Session 73 (B3-H2): the live gate is the canonical boundary, which
+                            # additionally reconstructs the bound ExecutionPlan (verified, not
+                            # trusted) before accepting the proof verdict.
+                            from security.execution_boundary import MissionExecutionBoundary
+                            proof_ok, proof_reason, proof_code = MissionExecutionBoundary.validate(proof, mission)
                             mission.emit(EventType.PROOF_VERIFIED, data={"tool_call_id": proposal.tool_call_id, "allowed": proof_ok, "reason": proof_reason})
                             if not proof_ok:
                                 mission.emit(EventType.EXECUTION_REJECTED, data={"tool_call_id": proposal.tool_call_id, "code": proof_code, "reason": proof_reason})
@@ -585,7 +589,11 @@ class MissionRuntime:
         self.store.save(mission)
         def execute_one(item: tuple[Any, Any, Any, Any]) -> dict[str, Any]:
             proposal, argument, decision, proof = item
-            proof_ok, proof_reason, proof_code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+            # Session 73 (B3-H2): the live gate is the canonical boundary, which
+            # additionally reconstructs the bound ExecutionPlan (verified, not
+            # trusted) before accepting the proof verdict.
+            from security.execution_boundary import MissionExecutionBoundary
+            proof_ok, proof_reason, proof_code = MissionExecutionBoundary.validate(proof, mission)
             if not proof_ok:
                 return {"proof_ok": False, "proof_code": proof_code, "proof_reason": proof_reason, "raw": None}
             try:
