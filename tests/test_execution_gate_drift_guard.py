@@ -40,6 +40,12 @@ CANONICAL_LAYER_ALLOWLIST = {
     Path("security/execution_plan_runtime.py"),
     Path("agent/mission_runtime.py"),
     Path("agent/agent_core.py"),
+    # Session 73 (B3-H2): verification-only reference. The canonical
+    # mission-bound TOCTOU gate reconstructs the bound ExecutionPlan
+    # (reconstruct_execution_plan) before accepting a proof whose plan
+    # binding matches the stored fingerprint; it never constructs, converts,
+    # or derives canonical plans and never widens authority.
+    Path("security/execution_boundary.py"),
 }
 
 # Call-ish symbols that must never appear outside the allowlist.

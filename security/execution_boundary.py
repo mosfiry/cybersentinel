@@ -74,7 +74,40 @@ class MissionExecutionBoundary:
     @staticmethod
     def validate(proof: Any, mission: Any) -> tuple[bool, str, str]:
         """Re-validate the proof against the live mission right before execution."""
-        return ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+        ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+        if not ok:
+            return ok, reason, code
+        # Session 73 (B3-H2): the bound canonical plan is verified, not
+        # trusted. validate_against_mission matches the proof against the
+        # stored plan_fingerprint alone, so a forged or mutated
+        # progress["execution_plan"] dict (fingerprint-only stub, tampered
+        # actions, stripped binding fields) whose fingerprint equals the
+        # proof binding would pass the TOCTOU re-validation gate without any
+        # check of what the bound plan actually contains. The reconstruction
+        # helpers existed but had no production caller on this gate. When a
+        # plan is bound, it is reconstructed here through the canonical
+        # ExecutionPlan layer: the recomputed fingerprint must equal both the
+        # stored one (verified inside reconstruct_execution_plan) and the
+        # proof binding. Any reconstruction failure or identity divergence is
+        # PLAN_MISMATCH, fail closed, before any executor is reached.
+        # Established rejection precedence is untouched: the guard runs only
+        # after the proof gate already accepted the binding, so expiry,
+        # request/run/tool-call and scope classifications keep their order.
+        # Missions without a bound plan (legacy slice compatibility) and the
+        # owner-direct class are unaffected.
+        if str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) != ExecutionClass.MISSION_BOUND.value:
+            return ok, reason, code
+        progress = getattr(mission, "progress", None)
+        stored_plan = progress.get("execution_plan") if isinstance(progress, dict) else None
+        if isinstance(stored_plan, dict) and stored_plan:
+            try:
+                from security.execution_plan_runtime import reconstruct_execution_plan
+                reconstructed_plan = reconstruct_execution_plan(stored_plan)
+            except (PermissionError, KeyError, TypeError, ValueError) as exc:
+                return False, "bound execution plan is invalid: " + str(exc), RejectionCode.PLAN_MISMATCH.value
+            if str(getattr(proof, "plan_hash", "") or "") != reconstructed_plan.plan_fingerprint:
+                return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
+        return ok, reason, code
 
     @staticmethod
     def execute(mission: Any, *, tool: str, argument: Any, decision: Any = None, tool_call_id: str = "", execute: Any = None, **governed: Any) -> Any:

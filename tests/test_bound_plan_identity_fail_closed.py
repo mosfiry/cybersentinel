@@ -17,8 +17,9 @@ actually contains. The reconstruction helpers
 (reconstruct_execution_plan / validate_stored_execution_plan) existed and
 were battery-tested, but had no production caller on this gate.
 
-The gate now reconstructs every bound plan through the canonical
-ExecutionPlan layer: the recomputed fingerprint must equal both the stored
+MissionExecutionBoundary.validate now reconstructs every bound plan through
+the canonical ExecutionPlan layer before accepting the proof gate verdict:
+the recomputed fingerprint must equal both the stored
 one (verified inside reconstruct_execution_plan) and the proof binding.
 Any reconstruction failure or identity divergence is PLAN_MISMATCH, fail
 closed, before any executor is reached. Missions without a bound plan
@@ -37,7 +38,7 @@ import inspect
 import json
 from pathlib import Path
 
-import security.execution_proof as ep_module
+import security.execution_boundary as eb_module
 from runtime_authorization import make_test_snapshot
 
 from agent.mission import MissionStore
@@ -218,7 +219,7 @@ def test_legacy_mission_without_bound_plan_is_unaffected(tmp_path):
 
 def test_bound_plan_identity_drift_guard():
     """Structural drift guard: the reconstruction guard must stay in the gate."""
-    src = inspect.getsource(ep_module)
+    src = inspect.getsource(eb_module)
     assert "bound execution plan is invalid" in src
     assert "reconstruct_execution_plan" in src
     assert "Session 73 (B3-H2)" in src
