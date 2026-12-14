@@ -94,6 +94,11 @@ def _run(proof, decision, *, tool_call_id=None):
 def _ledger_rows(db_path):
     con = sqlite3.connect(db_path)
     try:
+        # The table only exists once the durable layer has run at least one
+        # connect(); in inactive mode it may never be created.
+        names = {str(r[0]) for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "consumed_proof_nonces" not in names:
+            return []
         return [str(r[0]) for r in con.execute("SELECT nonce FROM consumed_proof_nonces")]
     finally:
         con.close()
