@@ -29,6 +29,47 @@ TOOL_TIMEOUTS = {"run_project_tests": 65, "refresh_intel": 30}
 _CONSUMED_PROOF_NONCES: set[str] = set()
 _CONSUME_LOCK = threading.Lock()
 
+# Session 72 (Case 15, owner-directed option B): the single-use ledger can be
+# made durable across process restarts. Activation is strictly opt-in: it
+# happens only when the operator pins the cross-process decision secret in the
+# environment -- the same operator action that makes proof signatures survive
+# a restart. Under the default per-process random secret a durable ledger
+# keyed by nonce alone would outlive the secret that scoped it, so the
+# process-local ledger remains the honest default and the restart-replay
+# window stays documented (Session 70 threat model). When active, consumption
+# is recorded in the mission SQLite store with a UNIQUE nonce immediately
+# before the handler is submitted, and ANY ledger failure is fail-closed:
+# nothing reaches a handler on an unverifiable ledger state.
+_DURABLE_CONSUMPTION_ENV = "CYBERSENTINEL_DECISION_SECRET"
+
+
+def _durable_consumption_active() -> bool:
+    return bool(os.environ.get(_DURABLE_CONSUMPTION_ENV, "").strip())
+
+
+def _durable_consume_nonce(nonce: str) -> None:
+    import sqlite3
+
+    from security.execution_proof import RejectionCode
+
+    try:
+        from core.db import connect
+        with connect() as con:
+            con.execute(
+                "INSERT INTO consumed_proof_nonces (nonce) VALUES (?)",
+                (nonce,),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise PermissionError(
+            f"{RejectionCode.PROOF_REPLAY.value}: execution proof was already consumed by a previous execution"
+        ) from exc
+    except sqlite3.Error as exc:
+        # Fail closed: a proof whose consumption cannot be durably recorded
+        # never reaches a handler.
+        raise PermissionError(
+            f"{RejectionCode.PROOF_INVALID.value}: durable consumption ledger unavailable"
+        ) from exc
+
 
 class ToolTimeout(TimeoutError):
     pass
@@ -1872,6 +1913,14 @@ def execute(name: str, argument: str | None = None, *, timeout: int | None = Non
     with _CONSUME_LOCK:
         if nonce in _CONSUMED_PROOF_NONCES:
             raise PermissionError(f"{RejectionCode.PROOF_REPLAY.value}: execution proof was already consumed by a previous execution")
+        # Session 72 (Case 15, option B): when the operator pins the
+        # cross-process decision secret, consumption is durably recorded in
+        # the mission SQLite store (UNIQUE nonce) so a proof cannot execute
+        # again after a process restart. In-proc check stays first (cheap,
+        # unchanged semantics); the durable insert runs under the same lock,
+        # so verify and consume can never race across either layer.
+        if _durable_consumption_active():
+            _durable_consume_nonce(nonce)
         _CONSUMED_PROOF_NONCES.add(nonce)
     limit = timeout or TOOL_TIMEOUTS.get(name, spec.timeout)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cybersentinel-{name}")

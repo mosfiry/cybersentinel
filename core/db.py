@@ -108,6 +108,15 @@ CREATE TABLE IF NOT EXISTS owner_login_throttle (
     failures INTEGER NOT NULL DEFAULT 0,
     last_failure_at TEXT NOT NULL
 );
+
+-- Session 72 (Case 15, option B): durable single-use execution-proof
+-- consumption ledger. Active only when the cross-process decision secret is
+-- pinned in the environment; the UNIQUE nonce makes replay after a process
+-- restart fail closed (PROOF_REPLAY) at the registry gate.
+CREATE TABLE IF NOT EXISTS consumed_proof_nonces (
+    nonce TEXT PRIMARY KEY,
+    consumed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 def connect():
