@@ -1,0 +1,224 @@
+"""B3-C5 Session 73 (B3-H2) adversarial battery: bound-plan identity fail-closed.
+
+Closes the last trusted-not-verified seam in the canonical plan binding
+family (Sessions 58/59/60/61/64/66/67 closed run, request, plan-comparison,
+crafted-proof, tool-call and scope vacuity). In
+ExecutionAuthorizationProof.validate_against_mission the plan comparison
+matched the proof against the STORED fingerprint alone:
+
+    if proof_plan != canonical_mission_plan_identity(mission):
+
+canonical_mission_plan_identity returns
+mission.progress["execution_plan"]["plan_fingerprint"] verbatim, so a
+forged or mutated stored dict whose fingerprint equals the proof binding
+(a fingerprint-only stub, tampered actions, stripped binding fields) passed
+the TOCTOU re-validation gate without any check of what the bound plan
+actually contains. The reconstruction helpers
+(reconstruct_execution_plan / validate_stored_execution_plan) existed and
+were battery-tested, but had no production caller on this gate.
+
+The gate now reconstructs every bound plan through the canonical
+ExecutionPlan layer: the recomputed fingerprint must equal both the stored
+one (verified inside reconstruct_execution_plan) and the proof binding.
+Any reconstruction failure or identity divergence is PLAN_MISMATCH, fail
+closed, before any executor is reached. Missions without a bound plan
+(legacy slice compatibility) are unaffected.
+
+Every rejection case asserts the deterministic rejection code; no handler
+seam is involved (validation happens before any executor).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import hmac
+import inspect
+import json
+from pathlib import Path
+
+import security.execution_proof as ep_module
+from runtime_authorization import make_test_snapshot
+
+from agent.mission import MissionStore
+from agent.mission_runtime import MissionRuntime
+from agent.model_protocol import ToolCallProposal
+from agent.planning import Plan, PlanStep
+from security.execution_boundary import MissionExecutionBoundary
+from security.execution_plan_runtime import (
+    bind_execution_plan,
+    derive_mission_execution_plan,
+)
+from security.execution_proof import RejectionCode
+
+
+def _runtime(tmp_path):
+    return MissionRuntime(
+        MissionStore(Path(tmp_path) / "missions.sqlite3"),
+        executor=lambda *_: {},
+        authorization_snapshot_factory=make_test_snapshot,
+    )
+
+
+def _mission(runtime, *, request_id="req-plan"):
+    plan = Plan.initial("objective").replan(
+        steps=(PlanStep("s1", "objective", action="status"),), reason="test"
+    )
+    return runtime.create(
+        "request",
+        "objective",
+        plan,
+        request_id=request_id,
+        completion_criteria=[{"criterion_id": "goal"}],
+    )
+
+
+def _with_live_run(mission, run_id="run-live"):
+    mission.progress["model_run_id"] = run_id
+    return mission
+
+
+def _bind_plan(mission):
+    proposal = ToolCallProposal.create(
+        "status", {}, mission_id=mission.mission_id, tool_call_id="call_1"
+    )
+    plan = derive_mission_execution_plan(mission, [proposal])
+    bind_execution_plan(mission, plan)
+    return plan
+
+
+def _proof(mission, tool_call_id="call_x"):
+    return MissionExecutionBoundary.derive(
+        mission, tool="status", argument=None, tool_call_id=tool_call_id
+    )
+
+
+def _resign(proof):
+    """Recompute binding hash + signature for a mutated proof."""
+    mutated = dataclasses.replace(proof)
+    binding = hashlib.sha256(
+        json.dumps(mutated._binding_payload(), ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+    from security.authorization_context import _DECISION_SECRET
+
+    object.__setattr__(mutated, "execution_binding_hash", binding)
+    object.__setattr__(mutated, "proof_signature", hmac.new(_DECISION_SECRET, binding.encode("utf-8"), hashlib.sha256).hexdigest())
+    return mutated
+
+
+def _bound_mission_with_proof(tmp_path):
+    mission = _with_live_run(_mission(_runtime(tmp_path)))
+    _bind_plan(mission)
+    proof = _proof(mission)
+    return mission, proof
+
+
+def test_honest_bound_plan_still_validates(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = mission.progress["execution_plan"]
+    assert stored.get("plan_fingerprint") == proof.plan_hash
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert ok, (reason, code)
+
+
+def test_forged_fingerprint_only_stored_plan_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    mission.progress["execution_plan"] = {"plan_fingerprint": proof.plan_hash}
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+    assert "bound execution plan is invalid" in reason
+
+
+def test_tampered_action_tool_name_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = dict(mission.progress["execution_plan"])
+    stored["actions"] = [dict(stored["actions"][0], tool_name="search")]
+    mission.progress["execution_plan"] = stored
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+    assert "bound execution plan is invalid" in reason
+
+
+def test_tampered_arguments_fingerprint_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = dict(mission.progress["execution_plan"])
+    stored["actions"] = [dict(stored["actions"][0], arguments_fingerprint="0" * 64)]
+    mission.progress["execution_plan"] = stored
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+    assert "bound execution plan is invalid" in reason
+
+
+def test_stripped_mission_binding_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = dict(mission.progress["execution_plan"])
+    stored["mission_fingerprint"] = ""
+    mission.progress["execution_plan"] = stored
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+
+
+def test_actionless_stored_plan_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = dict(mission.progress["execution_plan"])
+    stored["actions"] = ()
+    mission.progress["execution_plan"] = stored
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+
+
+def test_signed_proof_of_forged_binding_is_still_rejected(tmp_path):
+    """A resigned proof bound to a fingerprint-only stored stub fails closed."""
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    forged_fingerprint = proof.plan_hash
+    mission.progress["execution_plan"] = {"plan_fingerprint": forged_fingerprint}
+    forged = _resign(dataclasses.replace(proof, plan_hash=forged_fingerprint))
+    ok, reason, code = MissionExecutionBoundary.validate(forged, mission)
+    assert not ok
+    assert code == RejectionCode.PLAN_MISMATCH.value
+    assert "bound execution plan is invalid" in reason
+
+
+def test_expired_proof_precedes_plan_reconstruction(tmp_path):
+    """Established rejection precedence: expiry is classified first."""
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    expired = _resign(
+        dataclasses.replace(
+            proof,
+            created_at="2020-01-01T00:00:00+00:00",
+            expires_at="2020-01-01T00:10:00+00:00",
+        )
+    )
+    ok, reason, code = MissionExecutionBoundary.validate(expired, mission)
+    assert not ok
+    assert code == RejectionCode.PROOF_EXPIRED.value
+
+
+def test_request_mismatch_precedes_plan_reconstruction(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    other = dataclasses.replace(proof, request_id="another-request")
+    ok, reason, code = MissionExecutionBoundary.validate(other, mission)
+    assert not ok
+    assert code == RejectionCode.PROOF_BINDING_MISMATCH.value
+
+
+def test_legacy_mission_without_bound_plan_is_unaffected(tmp_path):
+    mission = _with_live_run(_mission(_runtime(tmp_path)))
+    mission.progress.pop("execution_plan", None)
+    proof = _proof(mission)
+    assert proof.plan_hash == mission.plan.fingerprint
+    ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
+    assert ok, (reason, code)
+
+
+def test_bound_plan_identity_drift_guard():
+    """Structural drift guard: the reconstruction guard must stay in the gate."""
+    src = inspect.getsource(ep_module)
+    assert "bound execution plan is invalid" in src
+    assert "reconstruct_execution_plan" in src
+    assert "Session 73 (B3-H2)" in src
