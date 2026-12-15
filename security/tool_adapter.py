@@ -66,6 +66,7 @@ from security.execution_proof import (
     RejectionCode,
     canonical_execution_fingerprint,
 )
+from security.execution_boundary import MissionExecutionBoundary
 from security.mission_authorization import MissionAuthorizationError, MissionAuthorizationSnapshot
 
 
@@ -325,9 +326,11 @@ class ToolAdapter:
         """Verify existing authority through the existing chain validators.
 
         INV-ADP-1: this method only calls ExecutionAuthorizationProof.verify
-        and ExecutionAuthorizationProof.validate_against_mission — the same
-        validators the registry and runtime use. It cannot mint, widen, or
-        repair any authorization, and a missing/invalid proof fails closed.
+        and MissionExecutionBoundary.validate (the canonical boundary that
+        wraps validate_against_mission with the Session 73 bound-plan
+        reconstruction guard) — the same validators the registry and runtime
+        use. It cannot mint, widen, or repair any authorization, and a
+        missing/invalid proof fails closed.
         """
         proof = request.execution_proof
         if not isinstance(proof, ExecutionAuthorizationProof):
@@ -362,7 +365,14 @@ class ToolAdapter:
         if not ok:
             raise ToolAdapterError(AdapterPhase.AUTHORIZE, _classify_rejection(code), reason, tool=request.tool, rejection_code=code)
         if mission_bound:
-            ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, request.mission)
+            # Session 74 (B3-H2): the live mission-bound gate is the canonical
+            # boundary, which additionally reconstructs the bound ExecutionPlan
+            # (verified, not trusted) before accepting the proof verdict. A
+            # forged or mutated stored plan dict whose fingerprint alone equals
+            # the proof binding is PLAN_MISMATCH here, fail closed, before any
+            # execution phase (INV-ADP-3). Established rejection precedence is
+            # untouched: the guard runs only after the proof gate verdict.
+            ok, reason, code = MissionExecutionBoundary.validate(proof, request.mission)
             if not ok:
                 raise ToolAdapterError(AdapterPhase.AUTHORIZE, _classify_rejection(code), reason, tool=request.tool, rejection_code=code)
         else:
