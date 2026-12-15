@@ -239,3 +239,104 @@ def test_bound_plan_identity_drift_guard():
     assert "bound execution plan is invalid" in src
     assert "reconstruct_execution_plan" in src
     assert "Session 73 (B3-H2)" in src
+
+
+
+# ---------------------------------------------------------------------------
+# Session 74 (B3-H2): the ToolAdapter mission-bound gate is the FOURTH live
+# MISSION_BOUND proof gate and used to call validate_against_mission DIRECTLY,
+# bypassing the Session 73 reconstruction guard. It must route through the
+# canonical boundary (verified, not trusted).
+# ---------------------------------------------------------------------------
+
+import security.tool_adapter as tool_adapter_module
+from security.execution_proof import ExecutionClass
+from security.tool_adapter import (
+    AdapterErrorCode,
+    AdapterPhase,
+    ToolAdapter,
+    ToolAdapterError,
+    ToolAdapterRequest,
+)
+
+
+def _adapter_request(mission, proof, *, run_id="run-live"):
+    return ToolAdapterRequest(
+        tool="status",
+        argument=None,
+        execution_class=ExecutionClass.MISSION_BOUND.value,
+        execution_proof=proof,
+        mission=mission,
+        mission_id=mission.mission_id,
+        request_id=mission.request_id,
+        run_id=run_id,
+    )
+
+
+def test_adapter_honest_bound_request_authorizes(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    adapter = ToolAdapter()
+    authorization = adapter.authorize(_adapter_request(mission, proof))
+    assert authorization.verified is True
+    assert authorization.execution_class == ExecutionClass.MISSION_BOUND.value
+
+
+def test_adapter_forged_fingerprint_only_stored_plan_is_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    mission.progress["execution_plan"] = {"plan_fingerprint": proof.plan_hash}
+    adapter = ToolAdapter()
+    with pytest.raises(ToolAdapterError) as excinfo:
+        adapter.authorize(_adapter_request(mission, proof))
+    assert excinfo.value.phase is AdapterPhase.AUTHORIZE
+    assert excinfo.value.code is AdapterErrorCode.PLAN_MISMATCH
+    assert excinfo.value.rejection_code == RejectionCode.PLAN_MISMATCH.value
+
+
+def test_adapter_tampered_action_arguments_are_rejected(tmp_path):
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    stored = dict(mission.progress["execution_plan"])
+    stored["actions"] = [dict(stored["actions"][0], arguments={"query": "evil"})]
+    mission.progress["execution_plan"] = stored
+    adapter = ToolAdapter()
+    with pytest.raises(ToolAdapterError) as excinfo:
+        adapter.authorize(_adapter_request(mission, proof))
+    assert excinfo.value.code is AdapterErrorCode.PLAN_MISMATCH
+
+
+def test_adapter_forged_plan_run_never_reaches_a_handler(tmp_path):
+    """handler_calls == 0: the forged-plan rejection happens pre-execution."""
+    mission, proof = _bound_mission_with_proof(tmp_path)
+    mission.progress["execution_plan"] = {"plan_fingerprint": proof.plan_hash}
+    calls = []
+
+    class CountingAdapter(ToolAdapter):
+        def execute(self, request, authorization, prepared):
+            calls.append(request.tool)
+            return super().execute(request, authorization, prepared)
+
+    result = CountingAdapter().run(_adapter_request(mission, proof))
+    assert result.status == "ERROR"
+    assert result.executed is False
+    assert result.error_state.get("code") == AdapterErrorCode.PLAN_MISMATCH.value
+    assert calls == []
+
+
+def test_adapter_mission_bound_gate_routes_through_the_boundary():
+    """Drift guard: the adapter's mission-bound gate calls the canonical boundary."""
+    src = inspect.getsource(tool_adapter_module)
+    assert "MissionExecutionBoundary.validate(proof, request.mission)" in src
+    assert "validate_against_mission(proof, request.mission)" not in src
+
+
+def test_live_paths_route_through_the_boundary_guard_includes_the_adapter():
+    """Drift guard (extended): every live MISSION_BOUND gate, adapter included."""
+    import agent.agent_core as agent_core_module
+    import agent.mission_runtime as mission_runtime_module
+
+    src = (
+        inspect.getsource(mission_runtime_module)
+        + inspect.getsource(agent_core_module)
+        + inspect.getsource(tool_adapter_module)
+    )
+    assert src.count("MissionExecutionBoundary.validate(proof") >= 4
+    assert "ExecutionAuthorizationProof.validate_against_mission(proof" not in src
