@@ -912,7 +912,12 @@ def test_stage_b_every_rejected_request_never_invokes_handler_nor_registry(tmp_p
 # ---------------------------------------------------------------------------
 
 ALLOWED_TOP_MODULES = {"__future__", "dataclasses", "enum", "hashlib", "json", "re", "shutil", "typing"}
-ALLOWED_MODULES = {"tools.registry", "security.authorization_context", "security.execution_proof", "security.mission_authorization"}
+# Session 74 (B3-H2): security.execution_boundary is a verification-only
+# reference: the mission-bound authorize phase routes through the canonical
+# MissionExecutionBoundary.validate guard (bound-plan reconstruction). The
+# adapter never constructs, converts, or derives canonical plans and never
+# mints authority through it.
+ALLOWED_MODULES = {"tools.registry", "security.authorization_context", "security.execution_proof", "security.mission_authorization", "security.execution_boundary"}
 
 
 def _adapter_ast():
