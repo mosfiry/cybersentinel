@@ -38,6 +38,8 @@ import inspect
 import json
 from pathlib import Path
 
+import pytest
+
 import security.execution_boundary as eb_module
 from runtime_authorization import make_test_snapshot
 
