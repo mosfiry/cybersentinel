@@ -101,7 +101,36 @@ class Handler(BaseHTTPRequestHandler):
         target = str(scope_context.get("target_id") or "api-target")
         root = str(scope_context.get("workspace_root") or Path.cwd().resolve())
         def factory(mission):
-            actions = tuple(step.action for step in mission.plan.steps if step.action != "__planning_failure__")
+            # B3-H3: the client-supplied legacy Plan/PlanStep representation is
+            # never authority. The Owner-minted allowlist is the tool-name set
+            # of the canonical ExecutionPlan derived ONLY through the trusted
+            # adapter (Owner Policy budget, optionally narrowed by the Owner
+            # declaration, intersected with the validated plan steps). A plan
+            # that cannot enter any canonical ExecutionPlan within the Owner
+            # budget fails closed before any snapshot, mission, or executor
+            # exists; unknown or out-of-budget steps are dropped/narrowed at
+            # derivation (B3-H4), never granted.
+            from security.execution_plan_runtime import bind_execution_plan, legacy_plan_effective_tools
+            from security.owner_budget import OwnerAuthorizedToolBudget
+            owner_budget = OwnerAuthorizedToolBudget.from_owner_declaration(
+                scope_context,
+                policy_version="api-owner-policy",
+                owner_approval=owner_identity,
+            )
+            effective_tools, derived_plan = legacy_plan_effective_tools(
+                owner_budget, mission.plan, request_id=str(getattr(mission, "request_id", "") or "")
+            )
+            if derived_plan is None or not effective_tools:
+                raise PermissionError(
+                    "plan_outside_owner_budget: the submitted plan cannot enter a "
+                    "canonical ExecutionPlan within the Owner budget; mission "
+                    "creation fails closed (B3-H3)"
+                )
+            # The derived canonical plan is bound as the mission plan identity
+            # at creation, so every later proof binds the canonical
+            # ExecutionPlan, never the legacy Plan fingerprint.
+            bind_execution_plan(mission, derived_plan)
+            actions = tuple(effective_tools)
             return MissionAuthorizationSnapshot.create(owner_identity=owner_identity, mission_id=mission.mission_id, target_identity=target, scope=("workspace",), allowed_actions=actions, forbidden_actions=tuple(scope_context.get("forbidden_actions", ())), allowed_tools=actions, time_window={"timezone": "UTC"}, max_duration=max(300, mission.max_iterations * 60), rate_limits={action: 10 for action in actions}, network_boundary={"allowed": tuple(scope_context.get("allowed_networks", ()))}, data_boundary={"allowed": (target,)}, credential_boundary={"allowed": tuple(scope_context.get("allowed_credentials", ()))}, workspace_boundary={"root": root}, policy_version="api-owner-policy", owner_approval=owner_identity)
         return factory
 
