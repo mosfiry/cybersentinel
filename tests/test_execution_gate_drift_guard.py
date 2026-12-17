@@ -46,6 +46,17 @@ CANONICAL_LAYER_ALLOWLIST = {
     # binding matches the stored fingerprint; it never constructs, converts,
     # or derives canonical plans and never widens authority.
     Path("security/execution_boundary.py"),
+    # Session 75 (B3-H3): production routing entry. The bridge mission
+    # snapshot factory converts the client-supplied legacy Plan/PlanStep
+    # into the canonical ExecutionPlan exclusively through the trusted
+    # adapter (OwnerAuthorizedToolBudget.from_owner_declaration ->
+    # legacy_plan_effective_tools -> bind_execution_plan) at mission
+    # creation, so every later proof binds the canonical plan, never the
+    # legacy fingerprint. It never constructs, converts, gates, or stores
+    # canonical-layer objects itself and never widens authority; the
+    # companion factory routing guard lives in
+    # tests/test_bridge_client_plan_canonical_containment_fail_closed.py.
+    Path("bridge.py"),
 }
 
 # Call-ish symbols that must never appear outside the allowlist.
