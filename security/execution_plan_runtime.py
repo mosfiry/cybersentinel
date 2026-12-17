@@ -233,8 +233,21 @@ def derive_mission_execution_plan(mission: Any, proposals: Iterable[Any]) -> Exe
     through the B3-C3 derive_execution_plan boundary. No effective_actions
     input exists. Cross-mission bindings fail closed (INV-C4-12). Empty
     intersection raises ExecutionPlanError (INV-C4-11, pure layer unchanged).
+
+    Session 76 (B3-H4): the budget is reconstructed through the
+    registered-only view (registered_owner_budget_from_snapshot), the same
+    authority view the legacy slice path already uses. This is pure
+    narrowing: compatibility-era snapshots that name tools predating the
+    registry no longer block the whole per-turn derivation; the
+    unregistered names are dropped from the budget (they can never execute:
+    an empty intersection still raises ExecutionPlanError, and a proposal
+    for a dropped name fails the strict plan gate before any handler).
+    The reconstruction can never mint or widen authority.
     """
-    budget = owner_budget_from_snapshot(mission)
+    # B3-H4 (Session 76): registered-only budget reconstruction. Pure
+    # narrowing of the Owner-minted snapshot to registered tools; identical
+    # fail-closed semantics for empty intersections (ExecutionPlanError).
+    budget = registered_owner_budget_from_snapshot(mission)
     intents = adapt_model_proposals(mission, proposals)
     plan = derive_execution_plan(budget, intents)
     if plan.mission_fingerprint != mission_binding_fingerprint(mission):
