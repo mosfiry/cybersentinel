@@ -101,7 +101,7 @@ def test_pure_registered_turn_executes_on_compatibility_snapshot(tmp_path, monke
 
     result = runtime.run_model_loop(
         mission.mission_id,
-        ScriptedProposer(mission.mission_id, [[("status", {"query": "in-budget"}, "a1", "call_1")]]),
+        ScriptedProposer(mission.mission_id, [[("status", {}, "a1", "call_1")]]),
         tools=[],
         max_turns=3,
     )
