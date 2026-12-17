@@ -66,9 +66,9 @@ def _unregistered_only_factory(mission):
     return replace(snapshot, allowed_actions=actions, allowed_tools=actions, authorization_hash="", rate_limits={UNREGISTERED: 10})
 
 
-def _mission(runtime, action="status", factory=None):
+def _mission(runtime, action="status", *, state_dir):
     plan = Plan.initial("objective").replan(steps=(PlanStep("s1", "objective", action=action),), reason="test")
-    return runtime.create("req-test", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-test", authorization_context=make_test_authorization_context("req-test", Path(tmp_path)).to_dict())
+    return runtime.create("req-test", "objective", plan, completion_criteria=[{"criterion_id": "goal"}], request_id="req-test", authorization_context=make_test_authorization_context("req-test", Path(state_dir)).to_dict())
 
 
 def _recording_registry(monkeypatch):
@@ -91,7 +91,7 @@ def test_per_turn_loop_narrows_compatibility_snapshot_to_registered_tools(tmp_pa
     plan nor any handler; the registered in-budget tool still executes."""
     calls = _recording_registry(monkeypatch)
     runtime = _runtime(tmp_path, _compat_snapshot_factory())
-    mission = _mission(runtime)
+    mission = _mission(runtime, state_dir=tmp_path)
 
     result = runtime.run_model_loop(
         mission.mission_id,
@@ -115,7 +115,7 @@ def test_single_unregistered_proposal_fails_closed_whole_turn(tmp_path, monkeypa
     before any gate or handler (never a fallback grant)."""
     calls = _recording_registry(monkeypatch)
     runtime = _runtime(tmp_path, _compat_snapshot_factory())
-    mission = _mission(runtime)
+    mission = _mission(runtime, state_dir=tmp_path)
 
     result = runtime.run_model_loop(
         mission.mission_id,
@@ -135,7 +135,7 @@ def test_unregistered_only_snapshot_fails_closed_whole_turn(tmp_path, monkeypatc
     derives an empty budget: derivation fails closed, nothing executes."""
     calls = _recording_registry(monkeypatch)
     runtime = _runtime(tmp_path, _unregistered_only_factory)
-    mission = _mission(runtime, action=UNREGISTERED)
+    mission = _mission(runtime, action=UNREGISTERED, state_dir=tmp_path)
 
     result = runtime.run_model_loop(
         mission.mission_id,
@@ -153,7 +153,7 @@ def test_registered_budget_reconstruction_is_pure_narrowing(tmp_path):
     """The registered reconstruction is a subset of the snapshot allowlist
     intersected with the registry; the per-turn derivation never widens it."""
     runtime = _runtime(tmp_path, _compat_snapshot_factory((UNREGISTERED, "also_gone")))
-    mission = _mission(runtime)
+    mission = _mission(runtime, state_dir=tmp_path)
 
     snapshot_tools = set(mission.authorization_snapshot["allowed_tools"])
     assert {UNREGISTERED, "also_gone"} <= snapshot_tools
@@ -184,7 +184,7 @@ def test_registered_proposal_still_executes_on_compatibility_snapshot(tmp_path, 
 
     result = runtime.run_model_loop(
         mission.mission_id,
-        ScriptedProposer(mission.mission_id, [((("status", {"query": "in-budget"}, "a1", "call_1")),)]),
+        ScriptedProposer(mission.mission_id, [(("status", {"query": "in-budget"}, "a1", "call_1"))]),
         tools=[],
         max_turns=3,
     )
