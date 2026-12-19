@@ -333,6 +333,16 @@ def reconstruct_execution_plan(data: Any) -> ExecutionPlan:
 
     Reuses the frozen constructors; the recomputed fingerprint is compared by
     callers against the stored one, so any stored-plan mutation fails closed.
+
+    Session 78 (B3-H3/H4): registered containment of the bound canonical
+    plan. Every action of a stored plan must name a registered tool. No
+    legitimate binding can contain an unregistered tool: the
+    OwnerAuthorizedToolBudget constructor fails closed on unknown tools, so
+    every plan ever derived (model path, bridge creation path, legacy slice
+    path) contains registered tools only. A stored plan action naming an
+    unregistered tool is therefore tampering or a forged binding and fails
+    closed before the fingerprint comparison, deterministically, at every
+    reconstruction caller (the canonical boundary gate included).
     """
     if not isinstance(data, dict):
         raise ExecutionPlanRuntimeError("stored execution plan must be a dict")
@@ -343,12 +353,24 @@ def reconstruct_execution_plan(data: Any) -> ExecutionPlan:
         arguments = item.get("arguments")
         if not isinstance(arguments, dict):
             raise ExecutionPlanRuntimeError("stored execution plan arguments must be a dict")
+        # Session 78 (B3-H3/H4): registered containment. A stored plan action
+        # whose tool is not registered could never have been derived (the
+        # OwnerAuthorizedToolBudget constructor fails closed on unknown
+        # tools), so its presence proves a forged or tampered binding; it is
+        # rejected deterministically before the fingerprint comparison.
+        from tools.registry import KNOWN_TOOLS
+
+        tool_name = str(item.get("tool_name", ""))
+        if tool_name not in KNOWN_TOOLS:
+            raise ExecutionPlanRuntimeError(
+                "stored execution plan action is outside the registered tool inventory: " + tool_name
+            )
         actions.append(ActionIntent(
             action_id=str(item.get("action_id", "")),
             task_id=str(item.get("task_id", "")),
             parent_task_fingerprint=str(item.get("parent_task_fingerprint", "")),
             parent_mission_fingerprint=str(item.get("parent_mission_fingerprint", "")),
-            tool_name=str(item.get("tool_name", "")),
+            tool_name=tool_name,
             arguments=dict(arguments),
             arguments_fingerprint=str(item.get("arguments_fingerprint", "")),
             dependencies=tuple(str(dep) for dep in (item.get("dependencies", ()) or ())),
@@ -374,6 +396,10 @@ def validate_stored_execution_plan(mission: Any) -> tuple[bool, str]:
     explicit at mission entry: the plan authorized equals the plan derived
     from Owner Budget intersect validated ActionIntents (sections 7 and 8).
     A mission without a bound plan is unaffected (legacy compatibility).
+
+    Session 78 (B3-H3/H4): reconstruction enforces registered tool
+    containment, so this entry gate also rejects stored plans naming
+    unregistered tools (fail closed, no snapshot reliance).
     """
     stored = (getattr(mission, "progress", None) or {}).get("execution_plan")
     if not stored:
