@@ -24,6 +24,12 @@ object keep the Session 61 "" identity.
 
 No handler seam is involved: identity computation happens before any
 executor, so handler_calls == 0 by construction on every rejection path.
+
+Honest CI log: the first battery push (6ebf265d60e7) failed 5 cases because
+it expected a minted empty-bound proof; the production code refuses to mint
+any proof without a plan fingerprint (ExecutionProofError PROOF_INCOMPLETE),
+a strictly stronger fail-closed outcome. Expectations aligned here without
+any production change.
 """
 
 from __future__ import annotations
@@ -93,6 +99,23 @@ def _proof(mission, tool_call_id="call_x"):
         mission, tool="status", argument=None, tool_call_id=tool_call_id
     )
 
+def _derive_rejected(mission):
+    """Classification B (CI 6ebf265d60e7 = 5 failed / 1903 passed): an
+    unreadable or tampered binding yields the deterministic never-matching
+    identity "" at the identity layer, and ExecutionAuthorizationProof.derive
+    refuses to mint a mission-bound proof without a plan fingerprint. The
+    production outcome is therefore STRONGER than minting an empty-bound
+    proof: no proof exists at all (ExecutionProofError, PROOF_INCOMPLETE),
+    so nothing can reach any executor. The battery asserts the real
+    production contract."""
+    from security.execution_proof import ExecutionProofError
+
+    with pytest.raises(ExecutionProofError) as excinfo:
+        _proof(mission)
+    assert excinfo.value.code == RejectionCode.PROOF_INCOMPLETE.value
+    assert "plan fingerprint" in str(excinfo.value)
+    return excinfo.value
+
 
 def _bound_mission_with_proof(tmp_path):
     mission = _with_live_run(_mission(_runtime(tmp_path)))
@@ -122,10 +145,7 @@ def test_forged_fingerprint_string_is_never_bound(tmp_path):
     stored["plan_fingerprint"] = "forged-plan-fingerprint"
     mission.progress["execution_plan"] = stored
     assert verified_mission_plan_identity(mission) == ""
-    proof = _proof(mission)
-    assert proof.plan_hash == ""
-    assert proof.plan_hash != "forged-plan-fingerprint"
-    assert proof.plan_hash != mission.plan.fingerprint
+    _derive_rejected(mission)
 
 
 def test_tampered_stored_content_yields_never_matching_identity(tmp_path):
@@ -134,8 +154,7 @@ def test_tampered_stored_content_yields_never_matching_identity(tmp_path):
     stored["actions"] = [dict(stored["actions"][0], arguments={"query": "evil"})]
     mission.progress["execution_plan"] = stored
     assert verified_mission_plan_identity(mission) == ""
-    proof = _proof(mission)
-    assert proof.plan_hash == ""
+    _derive_rejected(mission)
 
 
 def test_unreadable_binding_never_falls_back_to_legacy_identity(tmp_path):
@@ -144,25 +163,22 @@ def test_unreadable_binding_never_falls_back_to_legacy_identity(tmp_path):
     mission, _ = _bound_mission_with_proof(tmp_path)
     mission.progress["execution_plan"] = {}
     assert verified_mission_plan_identity(mission) == ""
-    proof = _proof(mission)
-    assert proof.plan_hash == ""
-    assert proof.plan_hash != mission.plan.fingerprint
+    assert verified_mission_plan_identity(mission) != mission.plan.fingerprint
+    _derive_rejected(mission)
 
 
 def test_non_dict_binding_fails_closed(tmp_path):
     mission, _ = _bound_mission_with_proof(tmp_path)
     mission.progress["execution_plan"] = "garbage"
     assert verified_mission_plan_identity(mission) == ""
-    proof = _proof(mission)
-    assert proof.plan_hash == ""
+    _derive_rejected(mission)
 
 
 def test_none_binding_fails_closed(tmp_path):
     mission, _ = _bound_mission_with_proof(tmp_path)
     mission.progress["execution_plan"] = None
     assert verified_mission_plan_identity(mission) == ""
-    proof = _proof(mission)
-    assert proof.plan_hash == ""
+    _derive_rejected(mission)
 
 
 def test_mission_without_binding_keeps_legacy_identity(tmp_path):
