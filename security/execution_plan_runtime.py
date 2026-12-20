@@ -90,6 +90,7 @@ __all__ = [
     "reconstruct_execution_plan",
     "runtime_task_intents",
     "validate_stored_execution_plan",
+    "verified_mission_plan_identity",
 ]
 
 
@@ -326,6 +327,55 @@ def canonical_plan_identity(mission: Any) -> str:
         if fingerprint:
             return fingerprint
     return mission.plan.fingerprint
+
+
+def verified_mission_plan_identity(mission: Any) -> str:
+    """B3-H2 (Session 79): derivation-side canonical plan identity, verified.
+
+    Session 73 made the VALIDATION side verified-not-trusted: the canonical
+    boundary reconstructs every bound plan before accepting a proof verdict.
+    The DERIVATION side still read the stored plan_fingerprint string
+    verbatim (canonical_mission_plan_identity) and, when a canonical binding
+    existed but was unreadable (empty fingerprint, non-dict value, tampered
+    content), silently fell back to the legacy Plan fingerprint: a proof
+    could be minted bound to the legacy identity while a canonical binding
+    existed, silently mixing the two identities the layer contract keeps
+    apart (INV-C4-7/8/9).
+
+    This function closes the derivation side:
+
+    - while a canonical binding exists (progress["execution_plan"] present,
+      any value), the legacy fallback is FORBIDDEN: the stored binding is
+      reconstructed through reconstruct_execution_plan (content, registered
+      containment, mission binding and plan fingerprints all verified) and
+      the RECOMPUTED fingerprint is the canonical identity;
+    - any reconstruction failure yields the Session 61 deterministic
+      never-matching identity "" (fail closed; no exception-flow change for
+      derive callers; no identity is ever minted from an unreadable
+      binding);
+    - only a mission with NO binding at all keeps the legacy Plan
+      fingerprint (or "" without a plan object), unchanged legacy
+      compatibility.
+
+    This is pure narrowing of the trust surface: honest missions bind
+    self-consistent plans, so the recomputed fingerprint equals the stored
+    one and every honest derivation is unchanged.
+    """
+    progress = getattr(mission, "progress", None)
+    stored = progress.get("execution_plan") if isinstance(progress, dict) else None
+    if stored is None and not (isinstance(progress, dict) and "execution_plan" in progress):
+        # No canonical binding at all: legacy compatibility (Session 61 keeps
+        # the "" never-matching identity for missions without a plan object).
+        try:
+            return str(mission.plan.fingerprint)
+        except AttributeError:
+            return ""
+    try:
+        return reconstruct_execution_plan(stored).plan_fingerprint
+    except (ExecutionPlanError, ExecutionPlanRuntimeError, ActionIntentError, TaskIntentError, KeyError, TypeError, ValueError, PermissionError):
+        # Unreadable or tampered binding: deterministic never-matching
+        # identity, never a legacy fallback, never a minted identity.
+        return ""
 
 
 def reconstruct_execution_plan(data: Any) -> ExecutionPlan:

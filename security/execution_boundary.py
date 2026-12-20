@@ -25,7 +25,7 @@ class, the decision binding and the live snapshot agreement.
 
 from typing import Any
 
-from security.execution_proof import ExecutionAuthorizationProof, ExecutionClass, ExecutionProofError, RejectionCode, canonical_mission_plan_identity
+from security.execution_proof import ExecutionAuthorizationProof, ExecutionClass, ExecutionProofError, RejectionCode
 from security.mission_authorization import MissionAuthorizationSnapshot
 
 
@@ -55,6 +55,20 @@ class MissionExecutionBoundary:
                 RejectionCode.PROOF_INCOMPLETE.value,
                 "mission-bound proof derivation requires a live execution run identity (model_run_id or execution_run_id)",
             )
+        # Session 79 (B3-H2): the DERIVATION side of the canonical plan
+        # identity is verified, not trusted. While a canonical binding exists
+        # (progress["execution_plan"]) the stored binding is reconstructed
+        # through the canonical ExecutionPlan layer and the RECOMPUTED
+        # fingerprint is bound into the proof; an unreadable or tampered
+        # binding yields the deterministic never-matching identity "" instead
+        # of silently falling back to the legacy Plan fingerprint while a
+        # canonical binding exists (identity mixing, INV-C4-7/8/9). The
+        # validation side below has re-verified the same binding since
+        # Session 73. Local import only: the canonical-layer drift guards
+        # forbid module-level canonical-layer imports in this layer.
+        if plan_hash is None:
+            from security.execution_plan_runtime import verified_mission_plan_identity
+            plan_hash = verified_mission_plan_identity(mission)
         return ExecutionAuthorizationProof.derive(
             execution_class=ExecutionClass.MISSION_BOUND.value,
             mission_id=mission.mission_id,
@@ -65,7 +79,7 @@ class MissionExecutionBoundary:
             decision=decision,
             tool_call_id=tool_call_id,
             run_id=live_run,
-            plan_hash=plan_hash if plan_hash is not None else canonical_mission_plan_identity(mission),
+            plan_hash=plan_hash,
             scope=scope if scope is not None else mission.scope_snapshot,
             mission_status=mission.status.value,
             lifecycle_revision=len(mission.transitions),
