@@ -15,6 +15,7 @@ reached.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import hashlib
 import hmac
@@ -169,7 +170,7 @@ def test_mission_gate_rejects_year_long_window(tmp_path):
         created_at=(now - timedelta(seconds=1)).isoformat(),
         expires_at=(now + timedelta(days=365)).isoformat(),
     )
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.PROOF_INVALID.value
     assert "validity window exceeds the maximum" in reason
@@ -183,7 +184,7 @@ def test_mission_gate_rejects_window_just_over_the_cap(tmp_path):
         created_at=(now - timedelta(seconds=1)).isoformat(),
         expires_at=(now + timedelta(seconds=MAX_PROOF_VALIDITY_SECONDS + 60)).isoformat(),
     )
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.PROOF_INVALID.value
     assert "validity window exceeds the maximum" in reason
@@ -237,7 +238,7 @@ def test_valid_default_window_still_passes_both_gates(tmp_path):
         run_id=str(mission.progress["model_run_id"]),
     )
     assert ok_v, reason_v
-    ok, reason, _ = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, _ = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok, reason
 
 

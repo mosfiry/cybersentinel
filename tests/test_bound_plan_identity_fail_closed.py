@@ -130,7 +130,15 @@ def test_forged_fingerprint_only_stored_plan_is_rejected(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "bound execution plan is invalid" in reason
+    # Session 80 (B3-H2): the verified plan-identity gate inside
+    # validate_against_mission now rejects a tampered binding BEFORE the
+    # boundary's reconstruction guard runs (the verified identity of an
+    # unreadable binding is the never-matching ""), so the caller-visible
+    # reason is the proof-layer rejection. Same PLAN_MISMATCH code, earlier
+    # layer, equally fail-closed (handler_calls == 0); the registered
+    # containment still precedes the fingerprint comparison inside
+    # reconstruct_execution_plan itself.
+    assert "mission plan changed after proof derivation" in reason
 
 
 def test_tampered_action_tool_name_is_rejected(tmp_path):
@@ -141,7 +149,7 @@ def test_tampered_action_tool_name_is_rejected(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "bound execution plan is invalid" in reason
+    assert "mission plan changed after proof derivation" in reason
 
 
 def test_tampered_action_arguments_are_rejected(tmp_path):
@@ -158,7 +166,7 @@ def test_tampered_action_arguments_are_rejected(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "bound execution plan is invalid" in reason
+    assert "mission plan changed after proof derivation" in reason
 
 
 def test_stripped_mission_binding_is_rejected(tmp_path):
@@ -190,7 +198,7 @@ def test_signed_proof_of_forged_binding_is_still_rejected(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(forged, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "bound execution plan is invalid" in reason
+    assert "mission plan changed after proof derivation" in reason
 
 
 def test_expired_proof_precedes_plan_reconstruction(tmp_path):

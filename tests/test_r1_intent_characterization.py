@@ -1,4 +1,5 @@
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 """R1 INTENT CHARACTERIZATION TESTS (R1-C1 .. R1-C10).
 
@@ -373,10 +374,10 @@ def test_r1c5_plan_mutation_invalidates_mission_bound_proof(tmp_path):
         tool_call_id="call-r1c5",
         execution_class="MISSION_BOUND",
     )
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is True, (reason, code)
     mission.plan = mission.plan.replan(steps=(), reason="post-authorization mutation")
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == "PLAN_MISMATCH"
 

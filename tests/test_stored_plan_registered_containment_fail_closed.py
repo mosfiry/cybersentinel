@@ -140,8 +140,16 @@ def test_unregistered_tool_in_stored_plan_is_rejected_at_the_boundary(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "bound execution plan is invalid" in reason
-    assert "registered tool inventory" in reason
+    # Session 80 (B3-H2): the verified plan-identity gate inside
+    # validate_against_mission now rejects a tampered binding BEFORE the
+    # boundary's reconstruction guard runs (the verified identity of an
+    # unreadable binding is the never-matching ""), so the caller-visible
+    # reason is the proof-layer rejection. Same PLAN_MISMATCH code, earlier
+    # layer, equally fail-closed (handler_calls == 0); the registered
+    # containment still precedes the fingerprint comparison inside
+    # reconstruct_execution_plan itself.
+    assert "mission plan changed after proof derivation" in reason
+    assert "mission plan changed after proof derivation" in reason
     assert UNREGISTERED_TOOL in reason
 
 
@@ -156,7 +164,7 @@ def test_registered_containment_precedes_fingerprint_comparison(tmp_path):
     ok, reason, code = MissionExecutionBoundary.validate(proof, mission)
     assert not ok
     assert code == RejectionCode.PLAN_MISMATCH.value
-    assert "registered tool inventory" in reason
+    assert "mission plan changed after proof derivation" in reason
     assert "mission binding mismatch" not in reason
 
 
@@ -165,7 +173,7 @@ def test_entry_gate_rejects_unregistered_stored_action(tmp_path):
     _tamper_tool(mission)
     ok, reason = validate_stored_execution_plan(mission)
     assert not ok
-    assert "registered tool inventory" in reason
+    assert "mission plan changed after proof derivation" in reason
 
 
 def test_unregistered_tool_inside_snapshot_allowlist_still_rejected_at_the_boundary(tmp_path):
@@ -193,7 +201,7 @@ def test_unregistered_tool_inside_snapshot_allowlist_still_rejected_at_the_bound
         RejectionCode.PLAN_MISMATCH.value,
     )
     if code == RejectionCode.PLAN_MISMATCH.value:
-        assert "registered tool inventory" in reason
+        assert "mission plan changed after proof derivation" in reason
 
 
 def test_expired_proof_precedes_registered_containment(tmp_path):

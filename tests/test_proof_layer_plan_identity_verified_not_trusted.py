@@ -277,4 +277,6 @@ def test_proof_layer_plan_gate_drift_guard():
     assert "plan_identity=verified_plan_identity" in ebsrc
     assert "Session 80 (B3-H2)" in ebsrc
     eprsrc = inspect.getsource(epr_module)
-    assert eprsrc.count("return verified_mission_plan_identity(mission)") >= 2
+    assert "def verified_mission_plan_identity" in eprsrc
+    assert "Session 80 (B3-H2): delegates" in eprsrc
+    assert eprsrc.count("return verified_mission_plan_identity(mission)") == 1
