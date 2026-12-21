@@ -545,8 +545,16 @@ class ExecutionAuthorizationProof:
         return True, "authorized", ""
 
     @classmethod
-    def validate_against_mission(cls, proof: Any, mission: Any, *, at: str | None = None) -> tuple[bool, str, str]:
-        """Re-validate a proof against the live mission right before execution (TOCTOU bound)."""
+    def validate_against_mission(cls, proof: Any, mission: Any, *, at: str | None = None, plan_identity: str | None = None) -> tuple[bool, str, str]:
+        """Re-validate a proof against the live mission right before execution (TOCTOU bound).
+
+        Session 80 (B3-H2): ``plan_identity`` is the canonical-verified plan
+        identity of the live mission, recomputed by the caller (the canonical
+        boundary) from the bound plan's verified content. This gate no longer
+        reads the stored plan_fingerprint string itself: a caller that does
+        not verify the binding fails closed (PLAN_MISMATCH) instead of
+        trusting the stored string verbatim.
+        """
         if not isinstance(proof, ExecutionAuthorizationProof):
             return False, "execution proof is not a typed ExecutionAuthorizationProof", RejectionCode.PROOF_INVALID.value
         if str(getattr(proof, "execution_class", ExecutionClass.MISSION_BOUND.value)) != ExecutionClass.MISSION_BOUND.value:
@@ -598,7 +606,18 @@ class ExecutionAuthorizationProof:
         proof_plan = str(getattr(proof, "plan_hash", "") or "")
         if not proof_plan.strip():
             return False, "execution proof is missing its plan binding", RejectionCode.PROOF_INCOMPLETE.value
-        if proof_plan != canonical_mission_plan_identity(mission):
+        # Session 80 (B3-H2): the proof layer itself no longer trusts the
+        # stored plan_fingerprint string. The only live caller (the canonical
+        # boundary) supplies the canonical-verified plan identity, recomputed
+        # from the bound plan's verified content (Session 79 derivation side,
+        # Session 73 validation side). A caller that does not verify the
+        # binding fails closed: a fingerprint-only forged binding can no
+        # longer pass this gate by matching the stored string, and the silent
+        # legacy fallback while a canonical binding exists is forbidden here
+        # exactly as it is forbidden at the derivation and boundary layers.
+        if plan_identity is None:
+            return False, "mission plan identity was not verified by the canonical boundary", RejectionCode.PLAN_MISMATCH.value
+        if proof_plan != str(plan_identity):
             return False, "mission plan changed after proof derivation", RejectionCode.PLAN_MISMATCH.value
         progress = getattr(mission, "progress", None)
         live_run = str((progress.get("model_run_id") if isinstance(progress, dict) else "") or ((progress.get("execution_run_id") if isinstance(progress, dict) else "")) or "")

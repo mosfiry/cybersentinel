@@ -88,7 +88,17 @@ class MissionExecutionBoundary:
     @staticmethod
     def validate(proof: Any, mission: Any) -> tuple[bool, str, str]:
         """Re-validate the proof against the live mission right before execution."""
-        ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+        # Session 80 (B3-H2): the proof layer's own plan comparison is
+        # verified, not trusted. The verified canonical plan identity is
+        # recomputed here (from the bound plan's verified content) and passed
+        # down, so the TOCTOU gate inside validate_against_mission compares
+        # against verified content instead of the stored fingerprint string.
+        # Local import only: the canonical-layer drift guards forbid
+        # module-level canonical-layer imports in this layer.
+        from security.execution_plan_runtime import verified_mission_plan_identity
+
+        verified_plan_identity = verified_mission_plan_identity(mission)
+        ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_plan_identity)
         if not ok:
             return ok, reason, code
         # Session 73 (B3-H2): the bound canonical plan is verified, not

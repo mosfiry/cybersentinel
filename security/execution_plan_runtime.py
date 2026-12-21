@@ -321,12 +321,14 @@ def canonical_plan_identity(mission: Any) -> str:
     silently mixed: a proof bound to one identity cannot validate against the
     other (INV-C4-7, INV-C4-8, INV-C4-9).
     """
-    stored = (getattr(mission, "progress", None) or {}).get("execution_plan") or {}
-    if isinstance(stored, dict):
-        fingerprint = str(stored.get("plan_fingerprint", "") or "")
-        if fingerprint:
-            return fingerprint
-    return mission.plan.fingerprint
+    # Session 80 (B3-H2): delegates to the verified derivation-side
+    # identity. The verbatim stored-string read with its silent legacy
+    # fallback while a canonical binding existed is forbidden everywhere:
+    # while a binding exists the identity is recomputed from verified plan
+    # content; unreadable or tampered bindings yield the deterministic
+    # never-matching identity ""; only a mission with NO binding keeps the
+    # legacy Plan fingerprint (unchanged compatibility).
+    return verified_mission_plan_identity(mission)
 
 
 def verified_mission_plan_identity(mission: Any) -> str:
