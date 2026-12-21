@@ -149,8 +149,16 @@ def test_unregistered_tool_in_stored_plan_is_rejected_at_the_boundary(tmp_path):
     # containment still precedes the fingerprint comparison inside
     # reconstruct_execution_plan itself.
     assert "mission plan changed after proof derivation" in reason
-    assert "mission plan changed after proof derivation" in reason
-    assert UNREGISTERED_TOOL in reason
+    # The tool-name detail still surfaces deterministically at the plan
+    # layer: reconstruction itself rejects the unregistered name.
+    from security.execution_plan_runtime import (
+        ExecutionPlanRuntimeError,
+        reconstruct_execution_plan,
+    )
+
+    with pytest.raises(ExecutionPlanRuntimeError) as excinfo:
+        reconstruct_execution_plan(dict(mission.progress["execution_plan"]))
+    assert UNREGISTERED_TOOL in str(excinfo.value)
 
 
 def test_registered_containment_precedes_fingerprint_comparison(tmp_path):
@@ -169,11 +177,16 @@ def test_registered_containment_precedes_fingerprint_comparison(tmp_path):
 
 
 def test_entry_gate_rejects_unregistered_stored_action(tmp_path):
+    """The entry gate (validate_stored_execution_plan) is untouched by the
+    Session 80 proof-layer gate: it still returns the plan-layer inventory
+    rejection with the tool name, fail closed before any executor."""
     mission, _proof_obj = _bound_mission_with_proof(tmp_path)
     _tamper_tool(mission)
     ok, reason = validate_stored_execution_plan(mission)
     assert not ok
-    assert "mission plan changed after proof derivation" in reason
+    assert "stored execution plan is invalid" in reason
+    assert "outside the registered tool inventory" in reason
+    assert UNREGISTERED_TOOL in reason
 
 
 def test_unregistered_tool_inside_snapshot_allowlist_still_rejected_at_the_boundary(tmp_path):
