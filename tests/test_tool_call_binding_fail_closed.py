@@ -17,6 +17,7 @@ reached.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import hashlib
 import hmac
@@ -201,7 +202,7 @@ def test_validate_against_mission_untouched_for_live_tool_call(tmp_path):
     mission = _mission(_runtime(tmp_path))
     mission.progress["model_run_id"] = "run-64"
     proof = ExecutionAuthorizationProof.derive(**_derive_kwargs(mission))
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok, (reason, code)
 
 

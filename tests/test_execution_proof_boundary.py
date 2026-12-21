@@ -1,4 +1,5 @@
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 """Adversarial proof-carrying-execution boundary battery.
 
 These cases are executed by the repository CI (GitHub Actions, Python 3.13);
@@ -279,9 +280,9 @@ def test_plan_mutation_invalidates_proof(tmp_path):
     runtime = _runtime(tmp_path)
     mission = _mission(runtime)
     proof = _proof(mission)
-    assert ExecutionAuthorizationProof.validate_against_mission(proof, mission)[0] is True
+    assert ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))[0] is True
     mission.plan = mission.plan.replan(steps=(PlanStep("s2", "objective", action="status"),), reason="replan")
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.PLAN_MISMATCH.value
 
 
@@ -290,7 +291,7 @@ def test_scope_mutation_invalidates_proof(tmp_path):
     mission = _mission(runtime)
     proof = _proof(mission)
     mission.scope_snapshot = {"workspace_root": "/other"}
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.SCOPE_MISMATCH.value
 
 
@@ -299,7 +300,7 @@ def test_lifecycle_transition_invalidates_proof(tmp_path):
     mission = _mission(runtime)
     proof = _proof(mission)
     mission.transition(MissionStatus.RUNNING, "test")
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.LIFECYCLE_MISMATCH.value
 
 
@@ -308,7 +309,7 @@ def test_cancelled_and_recovery_missions_invalidate_normal_proof(tmp_path):
     mission = _mission(runtime)
     proof = _proof(mission)
     mission.transition(MissionStatus.CANCELLED, "test")
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.LIFECYCLE_MISMATCH.value
 
     recovery_dir = Path(str(tmp_path)) / "recovery"
@@ -317,7 +318,7 @@ def test_cancelled_and_recovery_missions_invalidate_normal_proof(tmp_path):
     mission2 = _mission(runtime2)
     proof2 = _proof(mission2)
     mission2.transition(MissionStatus.RECOVERY_REQUIRED, "ambiguous outcome")
-    ok2, _, code2 = ExecutionAuthorizationProof.validate_against_mission(proof2, mission2)
+    ok2, _, code2 = ExecutionAuthorizationProof.validate_against_mission(proof2, mission2, plan_identity=verified_mission_plan_identity(mission2))
     assert ok2 is False and code2 == RejectionCode.LIFECYCLE_MISMATCH.value
 
 
@@ -328,7 +329,7 @@ def test_snapshot_rotation_invalidates_proof(tmp_path):
     renewed = _snapshot(mission).amend(owner_approval="re-approval", changes={}, expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat())
     mission.authorization_snapshot = renewed.to_dict()
     mission.provenance["authorization_snapshot_version"] = int(renewed.version)
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.SNAPSHOT_MISMATCH.value
 
 
@@ -337,7 +338,7 @@ def test_proof_from_another_mission_is_rejected_at_validation(tmp_path):
     mission_a = _mission(runtime)
     mission_b = _mission(runtime)
     proof_a = _proof(mission_a)
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof_a, mission_b)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof_a, mission_b, plan_identity=verified_mission_plan_identity(mission_b))
     assert ok is False and code == RejectionCode.PROOF_BINDING_MISMATCH.value
 
 

@@ -10,6 +10,7 @@ is deterministically rejected BEFORE the executor is called
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 from pathlib import Path
 
@@ -169,13 +170,13 @@ def test_slice_proof_binds_canonical_plan_identity_and_run(tmp_path):
     assert proof.plan_hash == bound_fingerprint
     assert proof.plan_hash != live.plan.fingerprint
     assert proof.run_id == live.progress["execution_run_id"]
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, live)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, live, plan_identity=verified_mission_plan_identity(live))
     assert ok is True and code == ""
     # Cross-run replay: rotate the live run identity; the proof must die.
     live.progress["execution_run_id"] = "run-attacker"
     runtime.store.save(live)
     rotated = runtime._load(mission.mission_id)
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, rotated)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, rotated, plan_identity=verified_mission_plan_identity(rotated))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
 
 
@@ -192,7 +193,7 @@ def test_slice_stale_plan_binding_rejected_after_replan(tmp_path):
     runtime.store.save(live)
     live = runtime._load(mission.mission_id)
     proof = MissionExecutionBoundary.derive(live, tool="status", argument=None, tool_call_id="call_stale")
-    ok, _reason, _code = ExecutionAuthorizationProof.validate_against_mission(proof, live)
+    ok, _reason, _code = ExecutionAuthorizationProof.validate_against_mission(proof, live, plan_identity=verified_mission_plan_identity(live))
     assert ok is True
     # The runtime drops the canonical binding on replan; a proof bound to the
     # previous canonical identity must fail closed afterwards.
@@ -200,7 +201,7 @@ def test_slice_stale_plan_binding_rejected_after_replan(tmp_path):
     live.progress.pop("execution_plan", None)
     runtime.store.save(live)
     reloaded = runtime._load(mission.mission_id)
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, reloaded)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, reloaded, plan_identity=verified_mission_plan_identity(reloaded))
     assert ok is False and code == RejectionCode.PLAN_MISMATCH.value
 
 

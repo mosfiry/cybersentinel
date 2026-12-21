@@ -15,6 +15,7 @@ reached.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import inspect
 from pathlib import Path
@@ -99,7 +100,7 @@ def test_boundary_derive_still_end_to_end_green(tmp_path):
     mission.progress["model_run_id"] = "run-live"
     proof = MissionExecutionBoundary.derive(mission, tool="status", argument=None, tool_call_id="call_x")
     assert proof.run_id == "run-live"
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok, reason
 
 
@@ -108,7 +109,7 @@ def test_validate_rejects_proof_when_live_run_changes(tmp_path):
     mission.progress["model_run_id"] = "run-A"
     proof = ExecutionAuthorizationProof.derive(**_derive_kwargs(mission, run_id="run-A"))
     mission.progress["model_run_id"] = "run-B"
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert not ok
     assert code == RejectionCode.RUN_MISMATCH.value
     assert "another execution run" in reason
@@ -122,7 +123,7 @@ def test_validate_no_longer_vacuous_when_live_run_empty(tmp_path):
     progress.pop("model_run_id", None)
     progress.pop("execution_run_id", None)
     mission.progress = progress
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert not ok
     assert code == RejectionCode.RUN_MISMATCH.value
 

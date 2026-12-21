@@ -15,6 +15,7 @@ reached.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import hashlib
 import hmac
@@ -147,7 +148,7 @@ def test_mission_gate_rejects_proof_whose_window_elapsed_after_derivation(tmp_pa
         created_at=(datetime.now(timezone.utc) - timedelta(seconds=500)).isoformat(),
         expires_at=(datetime.now(timezone.utc) - timedelta(seconds=100)).isoformat(),
     )
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.PROOF_EXPIRED.value
 
@@ -155,7 +156,7 @@ def test_mission_gate_rejects_proof_whose_window_elapsed_after_derivation(tmp_pa
 def test_mission_gate_rejects_malformed_window_deterministically(tmp_path):
     mission = _mission(_runtime(tmp_path))
     proof = _resign(_derive(mission), created_at="junk")
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.PROOF_INVALID.value
     assert "malformed" in reason
@@ -165,7 +166,7 @@ def test_mission_gate_without_plan_object_fails_closed(tmp_path):
     mission = _mission(_runtime(tmp_path))
     proof = _derive(mission)
     mission.plan = None
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.PLAN_MISMATCH.value
 
@@ -175,7 +176,7 @@ def test_valid_proof_still_passes_both_gates(tmp_path):
     proof = _derive(mission)
     ok_v, reason_v, _ = ExecutionAuthorizationProof.verify(proof, name="status", argument=None, mission_id=mission.mission_id, request_id=mission.request_id, run_id=str(mission.progress["model_run_id"]))
     assert ok_v, reason_v
-    ok, reason, _ = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, _ = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok, reason
 
 
@@ -185,7 +186,7 @@ def test_no_unclassified_exception_escapes_any_gate(tmp_path, mutation):
     proof = _resign(_derive(mission), **mutation)
     gates = (
         lambda: ExecutionAuthorizationProof.verify(proof, name="status", argument=None),
-        lambda: ExecutionAuthorizationProof.validate_against_mission(proof, mission),
+        lambda: ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission)),
     )
     for gate in gates:
         ok, reason, code = gate()

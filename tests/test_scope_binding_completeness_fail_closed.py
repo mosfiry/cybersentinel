@@ -19,6 +19,7 @@ reached (handler_calls == 0 where a registry is involved).
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import dataclasses
 import hashlib
@@ -205,7 +206,7 @@ def test_validate_against_mission_still_rejects_scope_substitution(tmp_path):
     proof = ExecutionAuthorizationProof.derive(**_derive_kwargs(mission))
     mission.scope_snapshot = dict(mission.scope_snapshot or {})
     mission.scope_snapshot["workspace_root"] = str(mission.scope_snapshot.get("workspace_root", "/tmp")) + "-changed"
-    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok, reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False
     assert code == RejectionCode.SCOPE_MISMATCH.value
 
@@ -219,7 +220,7 @@ def test_boundary_end_to_end_green_with_live_scope(tmp_path):
     ok, reason, code = ExecutionAuthorizationProof.verify(proof, name="status", argument=None, mission_id=mission.mission_id, request_id=mission.request_id, run_id="run-live")
     assert ok, reason
     assert code == ""
-    ok2, reason2, code2 = ExecutionAuthorizationProof.validate_against_mission(proof, mission)
+    ok2, reason2, code2 = ExecutionAuthorizationProof.validate_against_mission(proof, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok2, reason2
     assert code2 == ""
 

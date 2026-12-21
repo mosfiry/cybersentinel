@@ -26,6 +26,7 @@ Every rejection case asserts that NO TOOL HANDLER EXECUTED.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 import dataclasses
 import hashlib
@@ -137,11 +138,11 @@ def test_persisted_proof_round_trip_keeps_run_binding(tmp_path):
     assert revived.proof_signature == proof.proof_signature
     ok, _reason, code = ExecutionAuthorizationProof.verify(revived, name="status", argument=None, run_id="run-a")
     assert ok is True and code == ""
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, reloaded)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, reloaded, plan_identity=verified_mission_plan_identity(reloaded))
     assert ok is True and code == ""
     # The same persisted proof is dead against the mission under a later run.
     later = _persisted_live_run(tmp_path, mission, "run-b")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, later)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, later, plan_identity=verified_mission_plan_identity(later))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
 
 
@@ -152,7 +153,7 @@ def test_persisted_proof_cannot_execute_in_reloaded_run(tmp_path, counting_statu
     persisted = proof.to_dict()
     later = _persisted_live_run(tmp_path, mission, "run-b")
     revived = ExecutionAuthorizationProof.from_dict(persisted)
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, later)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, later, plan_identity=verified_mission_plan_identity(later))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
     with pytest.raises(PermissionError, match=RejectionCode.RUN_MISMATCH.value):
         registry_execute(
@@ -182,7 +183,7 @@ def test_persisted_proof_with_stripped_run_key_is_rejected(tmp_path):
     resigned = _resign(dataclasses.replace(proof, run_id=""))
     ok, _reason, code = ExecutionAuthorizationProof.verify(resigned, name="status", argument=None, run_id="run-a")
     assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(resigned, mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(resigned, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
 
 
@@ -248,7 +249,7 @@ def test_persisted_proof_stale_after_lifecycle_drift_at_same_run(tmp_path):
     store.save(stored)
     reloaded = store.load(mission.mission_id)
     revived = ExecutionAuthorizationProof.from_dict(persisted)
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, reloaded)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(revived, reloaded, plan_identity=verified_mission_plan_identity(reloaded))
     assert ok is False and code == RejectionCode.LIFECYCLE_MISMATCH.value
 
 

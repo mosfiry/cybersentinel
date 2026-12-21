@@ -11,6 +11,7 @@ Every rejection case asserts that NO TOOL HANDLER EXECUTED.
 """
 
 from __future__ import annotations
+from security.execution_plan_runtime import verified_mission_plan_identity  # Session 80 (B3-H2) migration: direct gate calls must pass the verified plan identity
 
 from dataclasses import replace as dataclass_replace
 from pathlib import Path
@@ -187,7 +188,7 @@ def test_validate_against_mission_rejects_cross_run_proof(tmp_path):
     mission = _mission(runtime)
     mission.progress["model_run_id"] = "run-b"
     stale = _proof(mission, run_id="run-a")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(stale, mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(stale, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
     # Session 59: derive refuses empty run ids; simulate a hypothetical
     # derivation regression with a field-level mutation. validate_against_mission
@@ -195,21 +196,21 @@ def test_validate_against_mission_rejects_cross_run_proof(tmp_path):
     from dataclasses import replace as _replace
 
     legacy = _replace(_proof(mission, run_id="run-a"), run_id="")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(legacy, mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(legacy, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
     fresh = _proof(mission, run_id="run-b")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(fresh, mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(fresh, mission, plan_identity=verified_mission_plan_identity(mission))
     assert ok is True and code == ""
     no_run_mission = _mission(runtime)
     claimed = _proof(no_run_mission, run_id="run-a")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(claimed, no_run_mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(claimed, no_run_mission, plan_identity=verified_mission_plan_identity(no_run_mission))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
     # Session 59: the old vacuous both-sides-empty acceptance is gone — a
     # mission without a live run identity can never validate ANY
     # mission-bound proof (RUN_MISMATCH for a bound run, PROOF_INCOMPLETE
     # for a run-less one).
     run_less = _replace(_proof(no_run_mission, run_id="run-a"), run_id="")
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(run_less, no_run_mission)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(run_less, no_run_mission, plan_identity=verified_mission_plan_identity(no_run_mission))
     assert ok is False and code == RejectionCode.PROOF_INCOMPLETE.value
 
 
@@ -254,7 +255,7 @@ def test_proof_from_one_run_cannot_execute_in_another_run(tmp_path, monkeypatch,
     assert isinstance(proof, ExecutionAuthorizationProof) and proof.run_id == "run-1"
     # A later, different run of the same mission rotates the live run identity.
     result.progress["model_run_id"] = "run-2"
-    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, result)
+    ok, _reason, code = ExecutionAuthorizationProof.validate_against_mission(proof, result, plan_identity=verified_mission_plan_identity(result))
     assert ok is False and code == RejectionCode.RUN_MISMATCH.value
     with pytest.raises(PermissionError, match=RejectionCode.RUN_MISMATCH.value):
         registry_execute(
