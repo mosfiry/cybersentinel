@@ -27,6 +27,7 @@ handler_calls == 0 by construction on every rejection path).
 """
 
 from __future__ import annotations
+import pytest  # Session 80 (B3-H2) alignment: reconstruction rejection assertion
 
 import dataclasses
 import hashlib
