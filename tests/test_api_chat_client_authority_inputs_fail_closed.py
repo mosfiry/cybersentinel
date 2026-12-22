@@ -118,11 +118,16 @@ def test_no_scope_context_happy_path_unchanged(isolated_auth_dbs, monkeypatch):
 
 def test_drift_guard_firewall_is_wired_into_chat_and_run_owner_mission_call():
     source = inspect.getsource(chat_mod)
+    chat_source = inspect.getsource(chat_mod.chat)
     # the firewall runs inside chat() before mission creation
     assert source.count("_sanitize_chat_mission_inputs(payload)") == 1
-    # no client authority input is forwarded into the canonical mission creation
-    assert 'completion_criteria=payload.get' not in source
-    assert 'scope_context=payload.get("scope_context")' not in source
+    # chat() forwards no client authority input into the canonical mission
+    # creation (scoped to chat(): the compatibility create_task endpoint
+    # legitimately forwards scope_context into the separately-validated
+    # task path, so a module-wide substring assertion would misfire).
+    assert 'completion_criteria' not in chat_source
+    assert 'scope_context=sanitized_scope_context' in chat_source
+    assert 'completion_criteria=' not in chat_source
     # the identifier allowlist never contains an authority-shaped key
     for key in chat_mod._CHAT_REJECTED_AUTHORITY_KEYS:
         assert key not in chat_mod._CHAT_SCOPE_CONTEXT_ALLOWED_KEYS
