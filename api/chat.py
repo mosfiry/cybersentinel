@@ -14,6 +14,33 @@ from core.engine import RUNTIME
 from security import owner_password
 
 
+# B3-H3/H4 (Session 81, Finding D containment): client authority-input
+# firewall for the canonical API mission-creation path. The bridge creation
+# path already derives its snapshot allowlist exclusively from the canonical
+# ExecutionPlan inside the Owner budget (Session 75). The api/chat path fed
+# client-supplied payload fields straight into run_owner_mission, where
+# completion_criteria became the deterministic GoalVerification contract and
+# scope_context fields became the mission snapshot boundaries (workspace_root,
+# allowed_networks, allowed_credentials, forbidden_actions, scope): an API
+# caller could define the goal criteria and the workspace/network/credential
+# boundaries of its own mission. Goal criteria and trust boundaries are
+# authority: their source is the Owner Policy / mission contract, never the
+# client payload. The chat path therefore rejects them fail-closed BEFORE any
+# conversation persistence, provider call, or mission creation, and accepts
+# only the narrowing-only Owner declaration (owner_allowed_tools) plus
+# identifiers that are resolved against Owner-minted scope state downstream.
+_CHAT_SCOPE_CONTEXT_ALLOWED_KEYS = frozenset({
+    "owner_allowed_tools",  # narrowing-only Owner declaration (INV-SCOPE-2)
+    "target_id",            # identifier, resolved against scope snapshots
+    "scope_snapshot_id",    # identifier, resolved against scope snapshots
+    "program_id",           # identifier, resolved against scope snapshots
+    "url",                  # identifier, resolved against scope snapshots
+    "method",               # identifier, resolved against scope snapshots
+    "redirect_chain",       # identifier, resolved against scope snapshots
+})
+_CHAT_REJECTED_AUTHORITY_KEYS = ("completion_criteria", "workspace_root", "allowed_networks", "allowed_credentials", "forbidden_actions", "scope")
+
+
 def _owner_session(owner_session_token: str) -> dict[str, Any]:
     session = owner_password.resolve_session(owner_session_token)
     if session is None or session.get("auth_method") != "username_password":
@@ -27,6 +54,34 @@ def _runtime() -> MissionTaskAdapter:
 
 def _agent_core() -> AgentCore:
     return AgentCore(RUNTIME.router)
+
+
+def _sanitize_chat_mission_inputs(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Fail-closed client authority-input firewall (B3-H3/H4, Finding D).
+
+    Returns the narrowed, identifier-only scope_context for the canonical
+    mission creation, or None. Rejections happen before any persistence,
+    provider call, or mission creation:
+
+    - completion_criteria is never a client input: the deterministic goal
+      verification contract is derived from the mission contract, and a
+      client-supplied value is rejected outright (no silent ignore);
+    - scope_context may only carry the narrowing-only Owner declaration and
+      identifier keys. Any boundary or authority-shaped key (workspace_root,
+      allowed_networks, allowed_credentials, forbidden_actions, scope, ...)
+      is rejected: the snapshot trust boundaries are Owner Policy territory.
+    """
+    if payload.get("completion_criteria") is not None:
+        raise PermissionError("completion_criteria is not a client authority input; goal criteria are derived from the mission contract")
+    scope_context = payload.get("scope_context")
+    if scope_context is None:
+        return None
+    if not isinstance(scope_context, dict):
+        raise PermissionError("scope_context must be a dict")
+    rejected = sorted(set(scope_context) - _CHAT_SCOPE_CONTEXT_ALLOWED_KEYS)
+    if rejected:
+        raise PermissionError("scope_context carries client authority boundaries that are not accepted: " + ", ".join(rejected))
+    return dict(scope_context)
 
 
 def _task_public(task) -> dict[str, Any]:
@@ -83,6 +138,7 @@ def cancel_task(task_id: str, *, owner_session_token: str) -> dict[str, Any]:
     if task.owner_session_id and task.owner_session_id != owner["session_id"]:
         raise PermissionError("task access denied")
     task.request_cancel()
+    task.update_status(TaskStatus.CANCELLED)
     TaskManager.update_task(task)
     return {"task": _task_public(task)}
 
@@ -96,6 +152,10 @@ def chat(payload: dict[str, Any], *, owner_session_token: str) -> dict[str, Any]
     # task/core-engine branch remains available only through the explicit task
     # compatibility endpoints below; it is not a chat execution path.
     owner = _owner_session(owner_session_token)
+    # B3-H3/H4 (Session 81, Finding D containment): the client never defines
+    # goal criteria or trust boundaries. This runs before any conversation
+    # persistence, provider call, or mission creation.
+    sanitized_scope_context = _sanitize_chat_mission_inputs(payload)
     core = _agent_core()
     ensure_conversation(conversation_id, owner["session_id"])
     add_conversation_message(conversation_id, "user", text)
@@ -103,8 +163,7 @@ def chat(payload: dict[str, Any], *, owner_session_token: str) -> dict[str, Any]
         text,
         owner_session_token=owner_session_token,
         request_id=str(payload.get("request_id") or uuid.uuid4().hex),
-        scope_context=payload.get("scope_context"),
-        completion_criteria=payload.get("completion_criteria"),
+        scope_context=sanitized_scope_context,
     )
     answer = str(mission.progress.get("last_model_content") or "")
     if answer:
