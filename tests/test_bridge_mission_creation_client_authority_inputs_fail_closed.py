@@ -53,7 +53,7 @@ def test_client_completion_criteria_rejected_before_parsing_and_mission():
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
-    assert service.calls == 0
+    assert len(service.calls) == 0
 
 
 def test_client_completion_criteria_empty_list_also_rejected():
@@ -64,7 +64,7 @@ def test_client_completion_criteria_empty_list_also_rejected():
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
-    assert service.calls == 0
+    assert len(service.calls) == 0
 
 
 def test_firewall_precedes_plan_parsing():
@@ -90,7 +90,7 @@ def test_client_boundary_keys_rejected_before_mission(key):
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
-    assert service.calls == 0
+    assert len(service.calls) == 0
 
 
 def test_non_dict_scope_context_rejected():
@@ -103,7 +103,7 @@ def test_non_dict_scope_context_rejected():
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
-    assert service.calls == 0
+    assert len(service.calls) == 0
 
 
 def test_clean_payload_reaches_mission_with_default_criteria_and_identifier_scope():
