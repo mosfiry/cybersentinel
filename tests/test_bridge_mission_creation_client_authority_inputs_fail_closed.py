@@ -45,11 +45,12 @@ def _run(payload: dict):
 
 
 def test_client_completion_criteria_rejected_before_parsing_and_mission():
-    service, _ = None, None
     service = RecordingService()
+    payload = _plan_payload()
+    payload["completion_criteria"] = [{"criterion_id": "trivial", "description": "always pass", "check": "runtime", "required": True}]
     with pytest.raises(PermissionError):
         bridge._handle_client_plan_mission(
-            _plan_payload({"completion_criteria": [{"criterion_id": "trivial", "description": "always pass", "check": "runtime", "required": True}]}),
+            payload,
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
@@ -58,9 +59,11 @@ def test_client_completion_criteria_rejected_before_parsing_and_mission():
 
 def test_client_completion_criteria_empty_list_also_rejected():
     service = RecordingService()
+    payload = _plan_payload()
+    payload["completion_criteria"] = []
     with pytest.raises(PermissionError):
         bridge._handle_client_plan_mission(
-            _plan_payload({"completion_criteria": []}),
+            payload,
             mission_service=service,
             snapshot_factory=bridge.Handler._mission_snapshot_factory,
         )
