@@ -20,7 +20,7 @@ from core.lifecycle import get as get_lifecycle, request_cancel
 from core.db import events_for_request, reasoning_for_request
 import security.owner_password as owner_password
 from security.owner_password import login as owner_password_login, logout as owner_password_logout
-from api.chat import chat, get_session, sse, stream, task_stream, create_task, resume_task, pause_task, cancel_task
+from api.chat import chat, get_session, sse, stream, task_stream, create_task, resume_task, pause_task, cancel_task, _sanitize_chat_mission_inputs
 from agent.task_manager import TaskManager
 from tools.registry import tool_definitions
 from core.version import PRODUCT_NAME, SERVER_VERSION, VERSION
@@ -36,6 +36,50 @@ from security.mission_authorization import MissionAuthorizationSnapshot
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8"}
+
+
+def _handle_client_plan_mission(payload: dict, *, mission_service, snapshot_factory):
+    """B3-H3/H4 (Session 82, Finding D containment): the direct bridge
+    mission-creation path runs the SAME shared client authority-input firewall
+    as the canonical chat path, BEFORE any plan parsing, snapshot derivation,
+    or mission persistence:
+
+    - completion_criteria is never a client input: the deterministic
+      GoalVerification contract derives from the mission contract. A
+      client-supplied value is rejected outright; when the payload is clean
+      the mission keeps Mission.create's default empty criteria, identical to
+      every mission created without it.
+    - scope_context may only carry the narrowing-only Owner declaration
+      (owner_allowed_tools) plus identifier keys resolved against Owner-minted
+      scope state downstream. Any boundary or authority-shaped key
+      (workspace_root, allowed_networks, allowed_credentials,
+      forbidden_actions, scope, ...) is rejected fail-closed: the snapshot
+      trust boundaries are Owner Policy territory, never this client's own
+      inputs. With a clean payload the snapshot boundaries take their
+      restrictive defaults (cwd workspace root, empty network/credential
+      allowances).
+    """
+    # Shared firewall: this is the exact sanitizer the canonical chat path
+    # uses (Session 81); importing it keeps one authority-input contract for
+    # every client-facing mission-creation entrypoint.
+    sanitized_scope_context = _sanitize_chat_mission_inputs(payload)
+    objective = str(payload.get("objective") or payload.get("text") or "").strip()
+    if not objective:
+        raise ValueError("objective_required")
+    raw_plan = payload["plan"]
+    raw_steps = raw_plan.get("steps", [])
+    steps = tuple(PlanStep(step_id=str(item["step_id"]), objective=str(item.get("objective", item["step_id"])), prerequisites=tuple(item.get("prerequisites", ())), action=str(item.get("action", "")), expected_observation=str(item.get("expected_observation", "")), authorization_requirement=str(item.get("authorization_requirement", "owner")), scope_requirement=str(item.get("scope_requirement", "")), retry_policy=dict(item.get("retry_policy", {})), verification=tuple(item.get("verification", ()))) for item in raw_steps)
+    plan = Plan(version=int(raw_plan.get("version", 1)), objective=objective, assumptions=tuple(raw_plan.get("assumptions", ())), steps=steps, dependencies=tuple(raw_plan.get("dependencies", ())), completion_criteria=tuple(raw_plan.get("completion_criteria", ())), risk=str(raw_plan.get("risk", "unknown")), created_from=str(raw_plan.get("created_from", "api")))
+    owner_identity = "owner-password-session"
+    mission = mission_service.create_mission(
+        objective,
+        objective,
+        plan,
+        owner_identity_ref=owner_identity,
+        scope_snapshot=sanitized_scope_context,
+        authorization_snapshot_factory=snapshot_factory(owner_identity, sanitized_scope_context),
+    )
+    return mission
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -278,15 +322,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload = self._read_json()
                 if isinstance(payload.get("plan"), dict):
-                    objective = str(payload.get("objective") or payload.get("text") or "").strip()
-                    if not objective:
-                        raise ValueError("objective_required")
-                    raw_plan = payload["plan"]
-                    raw_steps = raw_plan.get("steps", [])
-                    steps = tuple(PlanStep(step_id=str(item["step_id"]), objective=str(item.get("objective", item["step_id"])), prerequisites=tuple(item.get("prerequisites", ())), action=str(item.get("action", "")), expected_observation=str(item.get("expected_observation", "")), authorization_requirement=str(item.get("authorization_requirement", "owner")), scope_requirement=str(item.get("scope_requirement", "")), retry_policy=dict(item.get("retry_policy", {})), verification=tuple(item.get("verification", ()))) for item in raw_steps)
-                    plan = Plan(version=int(raw_plan.get("version", 1)), objective=objective, assumptions=tuple(raw_plan.get("assumptions", ())), steps=steps, dependencies=tuple(raw_plan.get("dependencies", ())), completion_criteria=tuple(raw_plan.get("completion_criteria", ())), risk=str(raw_plan.get("risk", "unknown")), created_from=str(raw_plan.get("created_from", "api")))
-                    owner_identity = "owner-password-session"
-                    mission = self._mission_service().create_mission(objective, objective, plan, owner_identity_ref=owner_identity, scope_snapshot=payload.get("scope_context"), completion_criteria=payload.get("completion_criteria") or [], authorization_snapshot_factory=self._mission_snapshot_factory(owner_identity, payload.get("scope_context")))
+                    # B3-H3/H4 (Session 82, Finding D containment): the shared
+                    # client authority-input firewall runs inside the handler
+                    # before any plan parsing, snapshot derivation, or mission
+                    # persistence; PermissionError surfaces as a clean 403.
+                    mission = _handle_client_plan_mission(
+                        payload,
+                        mission_service=self._mission_service(),
+                        snapshot_factory=self._mission_snapshot_factory,
+                    )
                     return self._send(201, {"ok": True, "mission": mission, "mission_id": mission["mission_id"], "status": mission["status"]})
                 result = chat(payload, owner_session_token=auth["session_id"])
                 return self._send(201, {"ok": True, "mission": result.get("mission"), "mission_id": result.get("mission_id"), "status": result.get("status")})
