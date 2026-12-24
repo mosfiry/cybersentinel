@@ -22,6 +22,17 @@ from security.execution_boundary import OwnerDirectBoundary
 from tools.registry import REGISTRY, execute as execute_tool, get_tool
 
 
+_TASK_SCOPE_CONTEXT_ALLOWED_KEYS = frozenset({
+    "owner_allowed_tools",  # narrowing-only Owner declaration (INV-SCOPE-2)
+    "target_id",            # identifier, resolved against scope snapshots
+    "scope_snapshot_id",    # identifier, resolved against scope snapshots
+    "program_id",           # identifier, resolved against scope snapshots
+    "url",                  # identifier, resolved against scope snapshots
+    "method",               # identifier, resolved against scope snapshots
+    "redirect_chain",       # identifier, resolved against scope snapshots
+})
+
+
 class AgentTaskRuntime:
     """Persistent, slice-based runtime. Every model/tool boundary is committed to SQLite."""
 
@@ -100,6 +111,15 @@ class AgentTaskRuntime:
         if authorization_context is not None:
             owner_session_id = authorization_context.session_id or owner_session_id
         if scope_context is not None:
+            # B3-H3/H4 (Session 83, Finding D containment): the differential
+            # task path accepts only the narrowing-only Owner declaration and
+            # identifier keys. Any authority-shaped key (workspace_root,
+            # allowed_networks, allowed_credentials, forbidden_actions, scope,
+            # completion_criteria, ...) is rejected fail-closed before any
+            # persistence; it is never silently stored.
+            rejected = sorted(set(scope_context) - _TASK_SCOPE_CONTEXT_ALLOWED_KEYS)
+            if rejected:
+                raise ValueError("scope_context carries client authority boundaries that are not accepted: " + ", ".join(rejected))
             required = {"program_id", "target_id", "scope_snapshot_id", "url"}
             if not required.issubset(scope_context):
                 raise ValueError("incomplete_scope_context")

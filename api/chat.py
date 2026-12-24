@@ -104,7 +104,14 @@ def create_task(payload: dict[str, Any], *, owner_session_token: str, run: bool 
     conversation_id = _conversation_id(payload)
     owner = _owner_session(owner_session_token)
     task_runtime = _runtime()
-    task = task_runtime.create_task(conversation_id, text, owner_session_token=owner_session_token, owner_session_id=owner["session_id"], authentication_method="username_password", scope_context=payload.get("scope_context"), run=run)
+    # B3-H3/H4 (Session 83, Finding D containment): the task-creation endpoint
+    # runs the same shared client authority-input firewall as chat() before any
+    # persistence, provider call, or mission creation. The canonical mission
+    # path behind MissionTaskAdapter derives goal criteria and snapshot trust
+    # boundaries from the mission contract and Owner Policy, never from the
+    # client payload.
+    sanitized_scope_context = _sanitize_chat_mission_inputs(payload)
+    task = task_runtime.create_task(conversation_id, text, owner_session_token=owner_session_token, owner_session_id=owner["session_id"], authentication_method="username_password", scope_context=sanitized_scope_context, run=run)
     return {"task": _task_public(task)}
 
 
