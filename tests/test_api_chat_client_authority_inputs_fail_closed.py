@@ -119,12 +119,13 @@ def test_no_scope_context_happy_path_unchanged(isolated_auth_dbs, monkeypatch):
 def test_drift_guard_firewall_is_wired_into_chat_and_run_owner_mission_call():
     source = inspect.getsource(chat_mod)
     chat_source = inspect.getsource(chat_mod.chat)
-    # the firewall runs inside chat() before mission creation
-    assert source.count("_sanitize_chat_mission_inputs(payload)") == 1
-    # chat() forwards no client authority input into the canonical mission
-    # creation (scoped to chat(): the compatibility create_task endpoint
-    # legitimately forwards scope_context into the separately-validated
-    # task path, so a module-wide substring assertion would misfire).
+    # the shared firewall runs at exactly two live call sites: chat() before
+    # mission creation and create_task() before task/mission creation
+    # (Session 83 extended the firewall to the task-creation endpoint)
+    assert source.count("_sanitize_chat_mission_inputs(payload)") == 2
+    # chat() and create_task() forward no raw client authority input into
+    # mission creation: create_task forwards the sanitized scope_context into
+    # the separately-validated differential task path.
     assert 'completion_criteria' not in chat_source
     assert 'scope_context=sanitized_scope_context' in chat_source
     assert 'completion_criteria=' not in chat_source
