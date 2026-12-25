@@ -201,7 +201,7 @@ class MissionRuntime:
         mission.transition(MissionStatus.READY, "plan persisted")
         return self.store.save(mission)
 
-    def create_from_owner_instruction(self, instruction: str, plan: Plan, *, authorization_context: Any, scope_snapshot: dict[str, Any] | None = None, completion_criteria: list[dict[str, Any]] | None = None, owner_identity_ref: str = "", provenance: dict[str, Any] | None = None, authorization_snapshot_factory: Callable[[Mission], Any] | None = None) -> Mission:
+    def create_from_owner_instruction(self, instruction: str, plan: Plan, *, authorization_context: Any, scope_snapshot: dict[str, Any] | None = None, owner_identity_ref: str = "", provenance: dict[str, Any] | None = None, authorization_snapshot_factory: Callable[[Mission], Any] | None = None) -> Mission:
         """Create a Mission without allowing model understanding to rewrite the Owner objective."""
         from security.authorization_context import AuthorizationContext
         if not isinstance(authorization_context, AuthorizationContext):
@@ -219,7 +219,6 @@ class MissionRuntime:
             authorization_context=authorization_context.to_dict(),
             scope_snapshot=scope_snapshot,
             policy_snapshot=authorization_context.policy_snapshot.to_dict(),
-            completion_criteria=completion_criteria,
             provenance={"source": "owner_instruction", **(provenance or {})},
             authorization_snapshot_factory=authorization_snapshot_factory,
         )
