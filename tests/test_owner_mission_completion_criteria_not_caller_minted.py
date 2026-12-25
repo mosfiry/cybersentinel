@@ -93,7 +93,7 @@ def _mission_service(tmp_path):
 
 def test_bridge_plan_criteria_inert_never_mint_mission_criteria(isolated_dbs):
     service = _mission_service(isolated_dbs)
-    factory = bridge_mod.Handler._mission_snapshot_factory(None, "owner-password-session", {"owner_allowed_tools": ["status"]})
+    factory = lambda owner_identity, scope: bridge_mod.Handler._mission_snapshot_factory(None, owner_identity, scope)
     payload = {
         "objective": "plan criteria probe",
         "scope_context": {"owner_allowed_tools": ["status"]},

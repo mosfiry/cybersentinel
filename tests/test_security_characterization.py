@@ -341,7 +341,10 @@ def _client_scope_factory(mission):
     )
 
 
-def _client_mission(tmp_path, monkeypatch, runtime, scope, criteria):
+def _client_mission(tmp_path, monkeypatch, runtime, scope):
+    # Session 84: caller-supplied completion criteria are no longer an input
+    # on the owner-instruction creation path at all; missions mint the
+    # canonical empty criteria.
     from security.authorization_context import AuthorizationContext  # noqa: F401
 
     context = _owner_context(tmp_path, monkeypatch)
@@ -350,22 +353,18 @@ def _client_mission(tmp_path, monkeypatch, runtime, scope, criteria):
         _plan(),
         authorization_context=context,
         scope_snapshot=scope,
-        completion_criteria=criteria,
     )
 
 
-def test_d_client_scope_and_criteria_become_mission_authority(tmp_path, monkeypatch):
-    """CURRENT BEHAVIOR: the runtime seam fed by api/chat.py ->
-    AgentCore.run_owner_mission (``create_from_owner_instruction``)
-    persists client-supplied ``scope_snapshot`` and ``completion_criteria``
-    verbatim, and client completion criteria act as the completion
-    authority: a tool observation satisfying the client criterion
-    completes the mission with no owner-policy linkage to the criteria.
-
-    Invariant that the fix must enforce: completion criteria and scope
-    boundaries must originate from Owner Policy / Owner Policy Snapshot or
-    be rejected; API-client payloads carry no authority.
-    """
+def test_d_client_completion_criteria_no_longer_caller_minted(tmp_path, monkeypatch):
+    """CLOSURE (Session 84, B3-H3/H4 Finding D containment): the runtime seam
+    fed by api/chat.py -> AgentCore.run_owner_mission no longer accepts
+    caller-supplied completion criteria at all; the deterministic
+    GoalVerification contract is derived from the mission contract only, and
+    a clean owner instruction mints empty canonical criteria. The client
+    scope_snapshot persistence surface stays characterized unchanged; its
+    closure remains a separate Finding D unit."""
+    from security.authorization_context import AuthorizationContext  # noqa: F401
 
     def executor(mission, step, action_id):
         return {
@@ -376,20 +375,23 @@ def test_d_client_scope_and_criteria_become_mission_authority(tmp_path, monkeypa
         }
 
     runtime = _runtime(tmp_path, executor, factory=_client_scope_factory)
-    client_scope = {"target_id": "client-target", "allowed_targets": ["client-target"]}
-    client_criteria = [{"criterion_id": "client-criterion", "required": True}]
-    mission = _client_mission(tmp_path, monkeypatch, runtime, client_scope, client_criteria)
-
-    assert mission.scope_snapshot == client_scope
-    assert mission.completion_criteria == client_criteria
+    context = _owner_context(tmp_path, monkeypatch)
+    with pytest.raises(TypeError):
+        runtime.create_from_owner_instruction(
+            "client supplied objective",
+            _plan(),
+            authorization_context=context,
+            scope_snapshot={"target_id": "client-target"},
+            completion_criteria=[{"criterion_id": "client-criterion", "required": True}],
+        )
+    mission = runtime.create_from_owner_instruction(
+        "client supplied objective",
+        _plan(),
+        authorization_context=context,
+        scope_snapshot={"target_id": "client-target"},
+    )
+    assert mission.completion_criteria == []
     assert mission.owner_instruction == "client supplied objective"
-
-    mission = runtime.run_slice(mission.mission_id)
-    for _ in range(5):
-        if mission.status is MissionStatus.GOAL_COMPLETED:
-            break
-        mission = runtime.run_slice(mission.mission_id)
-    assert mission.status is MissionStatus.GOAL_COMPLETED
 
 
 def test_d_client_allowed_targets_govern_scope_boundary(tmp_path, monkeypatch):
@@ -411,7 +413,7 @@ def test_d_client_allowed_targets_govern_scope_boundary(tmp_path, monkeypatch):
 
     runtime = _runtime(tmp_path, executor, factory=_client_scope_factory)
     client_scope = {"target_id": "client-target", "allowed_targets": ["client-target"]}
-    mission = _client_mission(tmp_path, monkeypatch, runtime, client_scope, [{"criterion_id": "client-criterion"}])
+    mission = _client_mission(tmp_path, monkeypatch, runtime, client_scope)
 
     mission = runtime.run_slice(mission.mission_id)
     assert mission.status is MissionStatus.SCOPE_BLOCKED
@@ -422,8 +424,9 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
     """CURRENT BEHAVIOR: ``AgentCore.run_owner_mission`` builds the mission
     authorization snapshot directly from the client ``scope_context``:
     workspace root, target identity, scope tuple, network and credential
-    boundaries all mirror the client payload, and the client
-    ``completion_criteria`` are installed unchanged.  (The tool allowlist
+    boundaries all mirror the client payload (the criteria input was
+    removed entirely by Session 84; the snapshot boundary surface remains
+    the open Finding D unit).  (The tool allowlist
     itself comes from the model-planned steps - the Finding B overlap.)
 
     Invariant that the fix must enforce: the capability budget must
@@ -442,13 +445,10 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
         "allowed_networks": ["client.example"],
         "allowed_credentials": [],
     }
-    client_criteria = [{"criterion_id": "client-criterion", "required": True}]
-
     mission = core.run_owner_mission(
         "check the workspace",
         owner_session_token="stubbed-auth",
         scope_context=client_scope,
-        completion_criteria=client_criteria,
         run=False,
     )
 
@@ -460,6 +460,6 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
     assert snapshot["credential_boundary"]["allowed"] in ([], ())
     assert not list(snapshot["credential_boundary"]["allowed"])
     assert tuple(snapshot["allowed_tools"]) == ("status",)
-    assert mission.completion_criteria == client_criteria
+    assert mission.completion_criteria == []  # Session 84: criteria are never caller-minted
     assert mission.scope_snapshot == client_scope
     assert snapshot["owner_approval"] == context.owner_evidence.proof_fingerprint
