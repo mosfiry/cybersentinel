@@ -125,11 +125,18 @@ def test_task_creation_non_dict_scope_context_rejected(isolated_auth_dbs):
     assert TaskManager.get_tasks_by_conversation("task-authority-firewall") == []
 
 
-def test_task_creation_narrowing_declaration_and_identifiers_still_accepted(isolated_auth_dbs, monkeypatch):
+def test_task_creation_narrowing_declaration_and_resolvable_identifiers_still_accepted(isolated_auth_dbs, monkeypatch):
+    # Session 85 truthful migration: url/method/redirect_chain/program_id are
+    # execution-shaped scope identifiers and are now verified against a
+    # resolvable Owner scope snapshot BEFORE persistence (Finding D closure in
+    # agent/agent_core.py, see test_owner_mission_scope_identity_verified_
+    # before_persistence.py); a url without one is rejected fail-closed. The
+    # narrowing declaration and the mission-local target label are unchanged
+    # and still accepted.
     provider = FinalProvider()
     monkeypatch.setattr(chat_mod.RUNTIME, "router", ModelRouter([provider]))
     result = chat_mod.create_task(
-        _task_payload({"scope_context": {"owner_allowed_tools": ["status"], "target_id": "local-workspace", "url": "https://example.com"}}),
+        _task_payload({"scope_context": {"owner_allowed_tools": ["status"], "target_id": "local-workspace"}}),
         owner_session_token="valid-owner",
     )
     assert provider.calls >= 1
