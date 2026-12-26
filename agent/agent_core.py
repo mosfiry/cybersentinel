@@ -34,6 +34,67 @@ from .strategy import StrategyState
 from .model_intelligence.conversation import MissionIntent, NaturalLanguageUnderstanding
 
 
+# B3-H3/H4 (Session 85, Finding D closure): execution-shaped client scope
+# identifiers. They may only be persisted on a mission when they are verified
+# against a resolvable Owner-minted scope snapshot; without one they are
+# unverifiable authority-shaped inputs and are rejected fail-closed.
+_SCOPE_IDENTITY_EXECUTION_KEYS = ("method", "program_id", "redirect_chain", "url")
+
+
+def _verify_scope_identity(scope_context: dict[str, Any] | None, snapshot: Any) -> None:
+    """Fail-closed verification of client scope identifiers before persistence.
+
+    B3-H3/H4 (Session 85, Finding D closure): the client scope_snapshot
+    persistence surface. The client scope_context (already narrowed to the
+    identifier allowlist by the API firewall) used to be persisted verbatim as
+    mission.scope_snapshot and became the execution scope context and the
+    target-identity source without any verification against Owner scope
+    state. Persistence is a trust boundary: scope identifiers are persisted
+    only when verified here against the resolved Owner snapshot, and
+    execution-shaped identifiers that cannot be verified (url, method,
+    redirect_chain, program_id without a resolvable snapshot) are rejected
+    fail-closed BEFORE the plan call, the mission, its authorization
+    snapshot, or any proof can exist. The registry scope resolver stays the
+    deep-defense re-check at execution time.
+    """
+    if scope_context is None:
+        return
+    if snapshot is None:
+        unverifiable = sorted(key for key in _SCOPE_IDENTITY_EXECUTION_KEYS if scope_context.get(key) is not None)
+        if unverifiable:
+            raise PermissionError("scope_context execution identifiers require a resolvable Owner scope snapshot: " + ", ".join(unverifiable))
+        return
+    from security.scope_resolver import resolve
+    program_id = scope_context.get("program_id")
+    if program_id is not None and str(program_id) != str(snapshot.authorization.program_id):
+        raise PermissionError("scope_context program_id does not match the resolved scope snapshot")
+    target_id = scope_context.get("target_id")
+    if target_id is not None and snapshot.target(str(target_id)) is None:
+        raise PermissionError("scope_context target_id is not part of the resolved scope snapshot")
+    url = scope_context.get("url")
+    if url is None:
+        if scope_context.get("method") is not None or scope_context.get("redirect_chain") is not None:
+            raise PermissionError("scope_context method/redirect_chain require a url to verify")
+        return
+    if target_id is not None:
+        resolved_target = str(target_id)
+    elif len(snapshot.targets) == 1:
+        resolved_target = str(snapshot.targets[0].target_id)
+    else:
+        raise PermissionError("scope_context url requires an explicit target_id")
+    decision = resolve(
+        str(snapshot.snapshot_id),
+        resolved_target,
+        str(url),
+        method=str(scope_context.get("method") or "GET"),
+        expected_program_id=str(program_id) if program_id is not None else None,
+        redirect_chain=list(scope_context.get("redirect_chain") or []),
+        consume_rate=False,
+    )
+    if not decision.allowed:
+        raise PermissionError("scope_context url is outside the resolved scope snapshot: " + str(decision.reason))
+
+
 class AgentCore:
     """CyberSentinel-native long-horizon facade over the durable MissionRuntime."""
 
@@ -247,17 +308,24 @@ class AgentCore:
     def run_owner_mission(self, instruction: str, *, owner_session_token: str, request_id: str | None = None, scope_context: dict[str, Any] | None = None, run: bool = True) -> Mission:
         request_id = request_id or uuid.uuid4().hex
         authorization_context, policy_context = self._auth(instruction, owner_session_token, request_id)
+        resolved_scope_snapshot = None
         if isinstance(scope_context, dict) and scope_context.get("scope_snapshot_id"):
-            snapshot = get_snapshot(scope_context["scope_snapshot_id"])
-            if snapshot is None:
+            resolved_scope_snapshot = get_snapshot(scope_context["scope_snapshot_id"])
+            if resolved_scope_snapshot is None:
                 raise PermissionError("invalid_scope_context")
             authorization_context = AuthorizationContext(
                 request_id=authorization_context.request_id,
                 owner_evidence=authorization_context.owner_evidence,
                 policy_snapshot=authorization_context.policy_snapshot,
-                scope_snapshot=snapshot,
+                scope_snapshot=resolved_scope_snapshot,
                 session_id=authorization_context.session_id,
             )
+        # Session 85 (B3-H3/H4, Finding D closure): the client scope_snapshot
+        # persistence surface is verified, not trusted. See
+        # _verify_scope_identity: verification runs BEFORE the plan call, so a
+        # rejected identifier never reaches the provider, the mission store,
+        # the authorization snapshot, or any proof derivation.
+        _verify_scope_identity(scope_context, resolved_scope_snapshot)
         plan = self._plan(instruction, policy_context=policy_context, request_id=request_id, conversation_id=request_id)
         task_profile = TaskProfile.from_proposal(instruction, {"task_type": "owner_mission", "horizon": "long_horizon", "complexity": "multi_step", "likely_tools": [step.action for step in plan.steps if step.action != "__planning_failure__"]})
         runtime = MissionRuntime(
@@ -319,6 +387,7 @@ class AgentCore:
             scope_snapshot=scope_context,
             
             provenance={"component": "AgentCore", "planner": "model_proposal", "task_profile": task_profile.to_dict(), "owner_budget": owner_budget.to_dict(), "model_requested_tools": list(model_requested_tools), "effective_tools": list(effective_tools), "execution_plan_fingerprint": derived_initial_plan.plan_fingerprint if derived_initial_plan is not None else ""},
+            "scope_identity_verified": resolved_scope_snapshot is not None,
             authorization_snapshot_factory=authorization_snapshot_factory,
         )
         if getattr(self, "_last_model_response", None):
