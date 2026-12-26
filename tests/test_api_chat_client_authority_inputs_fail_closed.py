@@ -101,9 +101,15 @@ def test_narrowing_owner_declaration_still_accepted(isolated_auth_dbs, monkeypat
 
 
 def test_identifier_keys_still_accepted(isolated_auth_dbs, monkeypatch):
+    # Session 85 truthful migration: url/method/redirect_chain/program_id are
+    # execution-shaped scope identifiers and are now verified against a
+    # resolvable Owner scope snapshot BEFORE persistence (Finding D closure in
+    # agent/agent_core.py, see test_owner_mission_scope_identity_verified_
+    # before_persistence.py); a url without one is rejected fail-closed. The
+    # mission-local target label is unchanged and still accepted.
     provider = FinalProvider()
     monkeypatch.setattr(chat_mod.RUNTIME, "router", ModelRouter([provider]))
-    result = chat_mod.chat(_chat_payload({"scope_context": {"target_id": "local-workspace", "url": "https://example.com"}}), owner_session_token="valid-owner")
+    result = chat_mod.chat(_chat_payload({"scope_context": {"target_id": "local-workspace"}}), owner_session_token="valid-owner")
     assert result["answer"] == "valid answer"
     assert provider.calls == 1
 
