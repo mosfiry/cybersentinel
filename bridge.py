@@ -29,9 +29,10 @@ from api.missions import MissionService
 from agent.mission_worker import MissionQueue, MissionScheduler
 from agent.mission_runtime import MissionRuntime
 from agent.mission import MissionStore
-from agent.agent_core import AgentCore
+from agent.agent_core import AgentCore, _verify_scope_identity
 from agent.planning import Plan, PlanStep
 from security.mission_authorization import MissionAuthorizationSnapshot
+from security.scope_store import get_snapshot
 
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
@@ -63,6 +64,24 @@ def _handle_client_plan_mission(payload: dict, *, mission_service, snapshot_fact
     # uses (Session 81); importing it keeps one authority-input contract for
     # every client-facing mission-creation entrypoint.
     sanitized_scope_context = _sanitize_chat_mission_inputs(payload)
+    # B3-H3/H4 (Session 86, Finding D containment): the client scope_snapshot
+    # persistence surface is verified, not trusted. The sanitized scope
+    # identifiers (target_id/program_id/url/method/redirect_chain) are
+    # verified against the resolved Owner-minted scope snapshot BEFORE any
+    # mission persistence, authorization-snapshot derivation, or plan
+    # binding: execution-shaped identifiers that cannot be verified are
+    # rejected fail-closed, and a declared scope_snapshot_id that does not
+    # resolve is rejected exactly like the owner-direct path. This is the
+    # same _verify_scope_identity contract run_owner_mission enforces, so
+    # both client-facing creation entrypoints share one identity contract;
+    # the registry scope resolver remains the deep-defense re-check at
+    # execution time.
+    resolved_scope_snapshot = None
+    if isinstance(sanitized_scope_context, dict) and sanitized_scope_context.get("scope_snapshot_id"):
+        resolved_scope_snapshot = get_snapshot(sanitized_scope_context["scope_snapshot_id"])
+        if resolved_scope_snapshot is None:
+            raise PermissionError("invalid_scope_context")
+    _verify_scope_identity(sanitized_scope_context, resolved_scope_snapshot)
     objective = str(payload.get("objective") or payload.get("text") or "").strip()
     if not objective:
         raise ValueError("objective_required")
