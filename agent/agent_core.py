@@ -326,6 +326,17 @@ class AgentCore:
         # rejected identifier never reaches the provider, the mission store,
         # the authorization snapshot, or any proof derivation.
         _verify_scope_identity(scope_context, resolved_scope_snapshot)
+        # Session 87 (B3-H3/H4, Finding D containment): authorization snapshot
+        # boundaries are Owner Policy territory and are never caller-defined.
+        # The client-facing entrypoints sanitize these keys (Sessions 81/82/83);
+        # this fail-closed guard closes the latent surface inside
+        # run_owner_mission itself: a scope_context carrying any boundary key
+        # is rejected BEFORE any planning, persistence, provider call, or
+        # snapshot derivation. The snapshot boundaries below take their
+        # restrictive policy defaults unconditionally.
+        for boundary_key in _CALLER_BOUNDARY_KEYS:
+            if isinstance(scope_context, dict) and boundary_key in scope_context:
+                raise PermissionError(f"authorization boundaries are not caller-defined: {boundary_key}")
         plan = self._plan(instruction, policy_context=policy_context, request_id=request_id, conversation_id=request_id)
         task_profile = TaskProfile.from_proposal(instruction, {"task_type": "owner_mission", "horizon": "long_horizon", "complexity": "multi_step", "likely_tools": [step.action for step in plan.steps if step.action != "__planning_failure__"]})
         runtime = MissionRuntime(
@@ -337,7 +348,8 @@ class AgentCore:
             require_authorization_snapshot=True,
         )
         target_identity = str((scope_context or {}).get("target_id") or "local-workspace")
-        workspace_root = str((scope_context or {}).get("workspace_root") or Path.cwd().resolve())
+        # Session 87: the workspace boundary is a policy default, never caller-defined.
+        workspace_root = str(Path.cwd().resolve())
         # INV-SCOPE-2 (B-1 closure): the authorized tool scope is the Owner
         # budget intersected with the model request. The model plan can only
         # narrow the budget; it can never mint, widen, or redefine authority.
@@ -365,16 +377,16 @@ class AgentCore:
                 owner_identity=created_mission.owner_identity_ref,
                 mission_id=created_mission.mission_id,
                 target_identity=target_identity,
-                scope=tuple((scope_context or {}).get("scope", ("workspace",))),
+                scope=("workspace",),
                 allowed_actions=effective_tools,
-                forbidden_actions=tuple((scope_context or {}).get("forbidden_actions", ())),
+                forbidden_actions=(),
                 allowed_tools=effective_tools,
                 time_window={"timezone": "UTC"},
                 max_duration=max(60, created_mission.max_iterations * 60),
                 rate_limits={tool: 1 for tool in effective_tools},
-                network_boundary={"allowed": tuple((scope_context or {}).get("allowed_networks", ()))},
+                network_boundary={"allowed": ()},
                 data_boundary={"allowed": (target_identity,)},
-                credential_boundary={"allowed": tuple((scope_context or {}).get("allowed_credentials", ()))},
+                credential_boundary={"allowed": ()},
                 workspace_boundary={"root": workspace_root},
                 policy_version=str(getattr(authorization_context.policy_snapshot, "policy_version", "owner-policy")),
                 owner_approval=authorization_context.owner_evidence.proof_fingerprint,
@@ -491,4 +503,17 @@ class AgentCore:
         return runtime.run_to_completion(mission_id, max_slices=max_slices or self.max_iterations)
 
 
-__all__ = ["AgentCore"]
+# Session 87 (B3-H3/H4, Finding D containment): authorization snapshot
+# boundary keys are Owner Policy territory and are never caller-defined. The
+# client-facing creation entrypoints sanitize these keys (Sessions 81/82/83)
+# and run_owner_mission plus the bridge snapshot factory reject them
+# fail-closed; one shared tuple keeps the contract identical by identity.
+_CALLER_BOUNDARY_KEYS = (
+    "workspace_root",
+    "allowed_networks",
+    "allowed_credentials",
+    "forbidden_actions",
+    "scope",
+)
+
+__all__ = ["AgentCore", "_CALLER_BOUNDARY_KEYS"]

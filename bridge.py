@@ -29,7 +29,7 @@ from api.missions import MissionService
 from agent.mission_worker import MissionQueue, MissionScheduler
 from agent.mission_runtime import MissionRuntime
 from agent.mission import MissionStore
-from agent.agent_core import AgentCore, _verify_scope_identity
+from agent.agent_core import AgentCore, _CALLER_BOUNDARY_KEYS, _verify_scope_identity
 from agent.planning import Plan, PlanStep
 from security.mission_authorization import MissionAuthorizationSnapshot
 from security.scope_store import get_snapshot
@@ -161,8 +161,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _mission_snapshot_factory(self, owner_identity: str, scope_context: dict | None = None):
         scope_context = scope_context or {}
+        # Session 87 (B3-H3/H4, Finding D containment): authorization snapshot
+        # boundaries are Owner Policy territory and never caller-defined. The
+        # shared client authority-input firewall already rejects these keys;
+        # this guard fails closed even if a future caller bypasses the
+        # sanitizer, and the boundaries below take their restrictive policy
+        # defaults unconditionally.
+        for boundary_key in _CALLER_BOUNDARY_KEYS:
+            if boundary_key in scope_context:
+                raise PermissionError(f"authorization boundaries are not caller-defined: {boundary_key}")
         target = str(scope_context.get("target_id") or "api-target")
-        root = str(scope_context.get("workspace_root") or Path.cwd().resolve())
+        # Session 87: the workspace boundary is a policy default, never caller-defined.
+        root = str(Path.cwd().resolve())
         def factory(mission):
             # B3-H3: the client-supplied legacy Plan/PlanStep representation is
             # never authority. The Owner-minted allowlist is the tool-name set
@@ -194,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
             # ExecutionPlan, never the legacy Plan fingerprint.
             bind_execution_plan(mission, derived_plan)
             actions = tuple(effective_tools)
-            return MissionAuthorizationSnapshot.create(owner_identity=owner_identity, mission_id=mission.mission_id, target_identity=target, scope=("workspace",), allowed_actions=actions, forbidden_actions=tuple(scope_context.get("forbidden_actions", ())), allowed_tools=actions, time_window={"timezone": "UTC"}, max_duration=max(300, mission.max_iterations * 60), rate_limits={action: 10 for action in actions}, network_boundary={"allowed": tuple(scope_context.get("allowed_networks", ()))}, data_boundary={"allowed": (target,)}, credential_boundary={"allowed": tuple(scope_context.get("allowed_credentials", ()))}, workspace_boundary={"root": root}, policy_version="api-owner-policy", owner_approval=owner_identity)
+            return MissionAuthorizationSnapshot.create(owner_identity=owner_identity, mission_id=mission.mission_id, target_identity=target, scope=("workspace",), allowed_actions=actions, forbidden_actions=(), allowed_tools=actions, time_window={"timezone": "UTC"}, max_duration=max(300, mission.max_iterations * 60), rate_limits={action: 10 for action in actions}, network_boundary={"allowed": ()}, data_boundary={"allowed": (target,)}, credential_boundary={"allowed": ()}, workspace_boundary={"root": root}, policy_version="api-owner-policy", owner_approval=owner_identity)
         return factory
 
     def _public_enabled(self):
