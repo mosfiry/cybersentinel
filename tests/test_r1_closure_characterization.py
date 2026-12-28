@@ -135,7 +135,7 @@ def test_b1_owner_budget_intersection_is_enforced(tmp_path, monkeypatch):
         "check the workspace",
         owner_session_token="stubbed-auth",
         run=False,
-        scope_context={"owner_allowed_tools": ["status"], "forbidden_actions": []},
+        scope_context={"owner_allowed_tools": ["status"]},  # Session 87: boundary keys are never caller inputs
     )
     assert tuple(mission.authorization_snapshot["allowed_tools"]) == ("status",)
     assert set(mission.provenance["model_requested_tools"]) == {"status", "search"}

@@ -131,11 +131,44 @@ def test_no_runtime_authority_minting_from_model_request(tmp_path, monkeypatch):
 
 
 def test_b1_6_forbidden_action_blocks_budget_authorized_tool(tmp_path, monkeypatch):
-    core, mission = _core(tmp_path, monkeypatch, ("watch",), scope_context={"owner_allowed_tools": ["watch"], "forbidden_actions": ["watch"]})
-    snap = MissionAuthorizationSnapshot.from_dict(mission.authorization_snapshot)
+    """Session 87 (B3-H3/H4, Finding D containment): forbidden_actions is no
+    longer a caller input on run_owner_mission (fail-closed rejection; see
+    tests/test_mission_boundaries_not_caller_defined.py). The deny-beats-allow
+    invariant is now proven at its actual enforcement layer: a snapshot that
+    carries a forbidden action rejects it even when the tool is in the
+    allowed set, and the snapshot check stays deterministic."""
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    snap = MissionAuthorizationSnapshot.create(
+        owner_identity="owner",
+        mission_id="mission-b1-6",
+        target_identity="local-workspace",
+        scope=("workspace",),
+        allowed_actions=("watch",),
+        forbidden_actions=("watch",),
+        allowed_tools=("watch",),
+        time_window={"timezone": "UTC"},
+        max_duration=300,
+        rate_limits={"watch": 1},
+        network_boundary={"allowed": ()},
+        data_boundary={"allowed": ("local-workspace",)},
+        credential_boundary={"allowed": ()},
+        workspace_boundary={"root": str(Path.cwd().resolve())},
+        policy_version="test-policy-v1",
+        owner_approval="test-approval",
+        created_at=now.isoformat(),
+        expires_at=(now + timedelta(hours=1)).isoformat(),
+    )
     ok, reason = snap.check(action="watch", tool_id="watch", target_identity="local-workspace")
     assert ok is False
     assert reason == "action outside authorization snapshot"
+
+
+def test_b1_6_forbidden_actions_no_longer_caller_defined_on_run_owner_mission(tmp_path, monkeypatch):
+    """Session 87: the explicit forbidden constraint can never be injected as
+    a caller input anymore; the creation path rejects it fail-closed."""
+    with pytest.raises(PermissionError, match="forbidden_actions"):
+        _core(tmp_path, monkeypatch, ("watch",), scope_context={"owner_allowed_tools": ["watch"], "forbidden_actions": ["watch"]})
 
 
 # ---------------------------------------------------------------------------

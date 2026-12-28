@@ -420,18 +420,19 @@ def test_d_client_allowed_targets_govern_scope_boundary(tmp_path, monkeypatch):
     assert "scope" in mission.error
 
 
-def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, monkeypatch):
-    """CURRENT BEHAVIOR: ``AgentCore.run_owner_mission`` builds the mission
-    authorization snapshot directly from the client ``scope_context``:
-    workspace root, target identity, scope tuple, network and credential
-    boundaries all mirror the client payload (the criteria input was
-    removed entirely by Session 84; the snapshot boundary surface remains
-    the open Finding D unit).  (The tool allowlist
-    itself comes from the model-planned steps - the Finding B overlap.)
+def test_d_agentcore_snapshot_boundaries_not_caller_defined(tmp_path, monkeypatch):
+    """CLOSURE (Session 87, B3-H3/H4 Finding D containment): the mission
+    authorization snapshot boundaries are never caller-defined.
 
-    Invariant that the fix must enforce: the capability budget must
-    originate from Owner Policy; client input may narrow it at most.
-    """
+    ``AgentCore.run_owner_mission`` rejects any scope_context carrying a
+    boundary key (workspace_root, scope, allowed_networks,
+    allowed_credentials, forbidden_actions) fail-closed BEFORE planning,
+    persistence, or snapshot derivation; with a clean payload the boundaries
+    take their restrictive policy defaults (cwd workspace root, empty
+    network/credential allowances, canonical "workspace" scope), and the
+    verified target identifier is the only client-shaped value retained.
+    The capability budget still originates from Owner Policy and the model
+    plan may only narrow it (INV-SCOPE-2)."""
     plan = _plan()
     core = AgentCore(router=object(), store=MissionStore(Path(tmp_path) / "missions-core.sqlite3"))
     context = _owner_context(tmp_path, monkeypatch)
@@ -445,21 +446,30 @@ def test_d_agentcore_snapshot_factory_mirrors_client_scope_context(tmp_path, mon
         "allowed_networks": ["client.example"],
         "allowed_credentials": [],
     }
+    with pytest.raises(PermissionError, match="authorization boundaries are not caller-defined"):
+        core.run_owner_mission(
+            "check the workspace",
+            owner_session_token="stubbed-auth",
+            scope_context=client_scope,
+            run=False,
+        )
+
+    clean_scope = {"target_id": "client-target"}
     mission = core.run_owner_mission(
         "check the workspace",
         owner_session_token="stubbed-auth",
-        scope_context=client_scope,
+        scope_context=clean_scope,
         run=False,
     )
 
     snapshot = mission.authorization_snapshot
-    assert snapshot["workspace_boundary"]["root"] == "/client/chosen/root"
+    assert snapshot["workspace_boundary"]["root"] == str(Path.cwd().resolve())
     assert snapshot["target_identity"] == "client-target"
     assert tuple(snapshot["scope"]) == ("workspace",)
-    assert set(snapshot["network_boundary"]["allowed"]) == {"client.example"}
-    assert snapshot["credential_boundary"]["allowed"] in ([], ())
+    assert not list(snapshot["network_boundary"]["allowed"])
     assert not list(snapshot["credential_boundary"]["allowed"])
+    assert not list(snapshot["forbidden_actions"])
     assert tuple(snapshot["allowed_tools"]) == ("status",)
     assert mission.completion_criteria == []  # Session 84: criteria are never caller-minted
-    assert mission.scope_snapshot == client_scope
+    assert mission.scope_snapshot == clean_scope
     assert snapshot["owner_approval"] == context.owner_evidence.proof_fingerprint
