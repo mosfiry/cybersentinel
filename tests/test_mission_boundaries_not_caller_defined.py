@@ -158,15 +158,21 @@ def test_bridge_factory_rejects_boundary_keys(key):
 def test_bridge_factory_clean_context_defaults():
     handler = _handler()
     factory = handler._mission_snapshot_factory("owner-1", {"target_id": "api-target"})
-    mission_stub = SimpleNamespace(
-        plan=Plan.initial("objective", created_from="api").replan(
+    class _MissionStub:
+        # The bridge factory may read additional mission attributes (e.g.
+        # mission.progress); the defaults are inert for snapshot derivation.
+        plan = Plan.initial("objective", created_from="api").replan(
             steps=(PlanStep(step_id="s1", objective="observe", action="status"),),
             reason="initial",
-        ),
-        request_id="req-1",
-        mission_id="mission-1",
-        max_iterations=5,
-    )
+        )
+        request_id = "req-1"
+        mission_id = "mission-1"
+        max_iterations = 5
+
+        def __getattr__(self, name):
+            return {}
+
+    mission_stub = _MissionStub()
     snapshot = factory(mission_stub)
     data = snapshot.to_dict() if hasattr(snapshot, "to_dict") else dict(snapshot)
     assert data["workspace_boundary"]["root"] == str(Path.cwd().resolve())
@@ -194,9 +200,14 @@ def test_drift_guard_guard_precedes_plan_call_in_run_owner_mission():
 
 
 def test_drift_guard_no_caller_boundary_reads_in_run_owner_mission():
+    # Only the BOUNDARY keys are forbidden as caller reads. The verified
+    # identifier read ((scope_context or {}).get("target_id")) is legitimate
+    # per Session 85 and must keep working.
     from agent import agent_core as agent_core_mod
     source = inspect.getsource(agent_core_mod.AgentCore.run_owner_mission)
-    assert 'scope_context or {}).get("' not in source
+    for key in _CALLER_BOUNDARY_KEYS:
+        assert f'.get("{key}"' not in source
+        assert f'.get(\'{key}\'' not in source
 
 
 def test_drift_guard_no_boundary_reads_in_bridge_factory():
