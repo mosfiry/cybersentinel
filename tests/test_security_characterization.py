@@ -257,37 +257,47 @@ def test_a3_model_interpreter_mints_passed_true_evidence(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_c_owner_decision_is_unsigned_untyped_and_replayable(tmp_path):
-    """CURRENT BEHAVIOR: ``MissionRuntime.provide_owner_decision`` stores a
-    plain dict ({"owner_decision": "allow"}) as the mission authorization
-    context.  It is not typed, not authenticated, not bound to a tool set
-    or request identity, and an identical dict is accepted verbatim on a
-    different mission (replay across missions).
+def test_c_owner_decision_typed_authenticated_anti_replay(tmp_path):
+    """Session 88 (S88) CLOSED CONTRACT: ``MissionRuntime.provide_owner_decision`` no
+    longer stores an unsigned decision. An allow decision requires a fully
+    validated typed AuthorizationContext (Owner evidence checked by
+    owner_policy); the legacy magic allow default and every untyped payload
+    are rejected with PermissionError before any mutation, and the same
+    evidence is consumed once per runtime instance so it can never be
+    replayed onto another mission (Finding C anti-replay).
 
-    Invariant that the fix must enforce: owner approval must be typed,
-    authenticated, anti-replay, bound to the exact requested capability
-    set, and applied via snapshot amendment only.
+    Denial stays fail-closed (documented existing behavior).
     """
+    from runtime_authorization import make_test_authorization_context
+
     runtime = _runtime(tmp_path, lambda mission, step, action_id: {"success": True})
 
     first = _mission(runtime, [{"criterion_id": "goal"}])
     first.transition(MissionStatus.OWNER_INPUT_REQUIRED, "characterization gate")
     runtime.store.save(first)
 
-    first = runtime.provide_owner_decision(first.mission_id, allow=True)
-    assert first.status is MissionStatus.READY
-    assert first.authorization_context == {"owner_decision": "allow"}
-    assert isinstance(first.authorization_context, dict)
+    with pytest.raises(PermissionError):
+        runtime.provide_owner_decision(first.mission_id, allow=True)
+    persisted = runtime.store.load(first.mission_id)
+    assert persisted.status is MissionStatus.OWNER_INPUT_REQUIRED
+    assert not persisted.authorization_context
 
-    # The same unsigned decision is accepted verbatim on another mission.
+    context = make_test_authorization_context("characterization-decision", state_dir=tmp_path)
+    payload = context.to_dict()
+    first = runtime.provide_owner_decision(first.mission_id, allow=True, authorization_context=payload)
+    assert first.status is MissionStatus.READY
+    assert first.provenance["owner_decision_source"] == "typed_authorization_context"
+
+    # The same evidence is never accepted verbatim on another mission.
     second = _mission(runtime, [{"criterion_id": "goal"}])
     second.transition(MissionStatus.OWNER_INPUT_REQUIRED, "characterization gate")
     runtime.store.save(second)
-    second = runtime.provide_owner_decision(
-        second.mission_id, allow=True, authorization_context=dict(first.authorization_context)
-    )
-    assert second.status is MissionStatus.READY
-    assert second.authorization_context == first.authorization_context
+    with pytest.raises(PermissionError):
+        runtime.provide_owner_decision(
+            second.mission_id, allow=True, authorization_context=dict(payload)
+        )
+    persisted_second = runtime.store.load(second.mission_id)
+    assert persisted_second.status is MissionStatus.OWNER_INPUT_REQUIRED
 
     # Denial stays fail-closed (documented existing behavior).
     third = _mission(runtime, [{"criterion_id": "goal"}])
