@@ -33,6 +33,11 @@ class MissionRuntime:
         self.interpreter = interpreter or ObservationInterpreter()
         self.require_authorization_snapshot = require_authorization_snapshot
         self.authorization_snapshot_factory = authorization_snapshot_factory
+        # Session 88 (S88): owner decision evidence fingerprints consumed by
+        # this runtime instance. A typed authorization context may unblock a
+        # waiting mission exactly once per runtime: the same evidence can
+        # never be replayed to unblock another mission or a later failure.
+        self._consumed_owner_decision_fingerprints: set[str] = set()
 
     def _mission_authorization(self, mission: Mission) -> tuple[bool, str]:
         if not self.require_authorization_snapshot:
@@ -224,15 +229,44 @@ class MissionRuntime:
         )
 
     def provide_owner_decision(self, mission_id: str, *, allow: bool, authorization_context: dict[str, Any] | None = None) -> Mission:
+        """Apply an Owner decision to a mission waiting for owner input.
+
+        Session 88 (S88): the approval surface is typed-only and fail-closed.
+        The legacy magic owner_decision allow default and every untyped
+        payload are rejected with PermissionError BEFORE any state mutation
+        or persistence: the mission stays OWNER_INPUT_REQUIRED and nothing
+        is written. An allow decision requires a dict that parses as a
+        fully validated typed AuthorizationContext (Owner evidence checked
+        by owner_policy). The evidence fingerprint is recorded in the
+        mission provenance and consumed once per runtime instance, so the
+        same evidence can never be replayed to unblock a second mission or
+        a later failure (anti-replay, Finding C).
+        """
         mission = self._load(mission_id)
         if mission.status is not MissionStatus.OWNER_INPUT_REQUIRED:
             raise ValueError("mission is not waiting for owner input")
         if not allow:
             mission.failures.append({"class": FailureClass.AUTHORIZATION.value, "reason": "owner denied action"})
             mission.transition(MissionStatus.AUTHORIZATION_BLOCKED, "owner denied")
-        else:
-            mission.authorization_context = authorization_context or {"owner_decision": "allow"}
-            mission.transition(MissionStatus.READY, "owner allowed action")
+            return self.store.save(mission)
+        from security.authorization_context import AuthorizationContext
+        if authorization_context is None or not isinstance(authorization_context, dict):
+            raise PermissionError("owner decision allow requires typed owner authorization evidence")
+        try:
+            context = AuthorizationContext.from_dict(dict(authorization_context))
+        except (KeyError, TypeError, ValueError, PermissionError) as exc:
+            raise PermissionError(f"owner authorization evidence is invalid or stale: {type(exc).__name__}") from exc
+        fingerprint = str(context.owner_evidence_fingerprint)
+        if fingerprint in self._consumed_owner_decision_fingerprints:
+            raise PermissionError("owner decision evidence replay rejected")
+        recorded = tuple(str(item) for item in (mission.provenance or {}).get("owner_decision_fingerprints", ()))
+        if fingerprint in recorded:
+            raise PermissionError("owner decision evidence replay rejected")
+        mission.authorization_context = dict(authorization_context)
+        mission.provenance["owner_decision_fingerprints"] = sorted(set(recorded) | {fingerprint})
+        mission.provenance["owner_decision_source"] = "typed_authorization_context"
+        self._consumed_owner_decision_fingerprints.add(fingerprint)
+        mission.transition(MissionStatus.READY, "owner allowed action")
         return self.store.save(mission)
 
     def _load(self, mission_id: str) -> Mission:
