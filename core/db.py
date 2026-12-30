@@ -117,6 +117,16 @@ CREATE TABLE IF NOT EXISTS consumed_proof_nonces (
     nonce TEXT PRIMARY KEY,
     consumed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Session 89 (S89): durable owner-decision evidence fingerprint ledger.
+-- Active only when the cross-process decision secret is pinned in the
+-- environment; the UNIQUE fingerprint makes owner-decision evidence replay
+-- after a runtime restart fail closed (PermissionError) at the
+-- provide_owner_decision gate (Finding C anti-replay across restarts).
+CREATE TABLE IF NOT EXISTS consumed_owner_decision_fingerprints (
+    fingerprint TEXT PRIMARY KEY,
+    consumed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 def connect():

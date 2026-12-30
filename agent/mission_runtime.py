@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Callable
 import hashlib
 import json
+import os
 import uuid
 
 from .mission import Mission, MissionStatus, MissionStore
@@ -18,6 +19,41 @@ from .model_protocol import ConversationTurn, NativeModel, ToolCallResult
 from .provider_api import ProviderError
 from .model_intelligence.context import ContextAssembler
 from .model_intelligence.tool_calls import execute_bounded_parallel, validate_proposals
+
+
+# Session 89 (S89): durable owner-decision evidence fingerprint ledger. The
+# S88 anti-replay set is per runtime instance; with the cross-process decision
+# secret pinned in the environment (the same operator action that activates
+# the Session 72 durable proof ledger) the evidence fingerprint is also
+# recorded in the mission SQLite store under a UNIQUE key BEFORE any mission
+# mutation, so owner-decision replay after a runtime restart fails closed.
+# Under the default per-process random secret the instance-local ledger
+# remains the honest default (fingerprints are scoped by that secret).
+_DURABLE_OWNER_DECISION_ENV = "CYBERSENTINEL_DECISION_SECRET"
+
+
+def _durable_owner_decision_active() -> bool:
+    return bool(os.environ.get(_DURABLE_OWNER_DECISION_ENV, "").strip())
+
+
+def _durable_consume_owner_decision_fingerprint(fingerprint: str) -> None:
+    import sqlite3
+
+    try:
+        from core.db import connect
+        with connect() as con:
+            con.execute(
+                "INSERT INTO consumed_owner_decision_fingerprints (fingerprint) VALUES (?)",
+                (fingerprint,),
+            )
+    except sqlite3.IntegrityError as exc:
+        raise PermissionError("owner decision evidence replay rejected") from exc
+    except Exception as exc:
+        # Fail closed: an allow decision whose consumption cannot be durably
+        # recorded never mutates the mission. Only IntegrityError classifies
+        # as replay; every other ledger failure (sqlite errors, import
+        # failures, schema drift) is an explicit rejection.
+        raise PermissionError(f"owner decision durable ledger unavailable: {type(exc).__name__}") from exc
 
 
 class MissionRuntime:
@@ -240,7 +276,10 @@ class MissionRuntime:
         by owner_policy). The evidence fingerprint is recorded in the
         mission provenance and consumed once per runtime instance, so the
         same evidence can never be replayed to unblock a second mission or
-        a later failure (anti-replay, Finding C).
+        a later failure (anti-replay, Finding C). When the cross-process
+        decision secret is pinned, the fingerprint is additionally consumed
+        in the durable ledger (core/db) before any mutation, closing the
+        restart-replay remnant (S89).
         """
         mission = self._load(mission_id)
         if mission.status is not MissionStatus.OWNER_INPUT_REQUIRED:
@@ -262,6 +301,10 @@ class MissionRuntime:
         recorded = tuple(str(item) for item in (mission.provenance or {}).get("owner_decision_fingerprints", ()))
         if fingerprint in recorded:
             raise PermissionError("owner decision evidence replay rejected")
+        # S89: durable consumption (opt-in) BEFORE any mission mutation; the
+        # INSERT is UNIQUE, so replay across a restart is rejected here.
+        if _durable_owner_decision_active():
+            _durable_consume_owner_decision_fingerprint(fingerprint)
         mission.authorization_context = dict(authorization_context)
         mission.provenance["owner_decision_fingerprints"] = sorted(set(recorded) | {fingerprint})
         mission.provenance["owner_decision_source"] = "typed_authorization_context"
