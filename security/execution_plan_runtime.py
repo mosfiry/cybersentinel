@@ -179,8 +179,9 @@ def owner_budget_from_snapshot(mission: Any) -> OwnerAuthorizedToolBudget:
 
     Session 90 (B3-H4 hardening): this derivation is registered-only. The
     snapshot allowlist is NEVER read verbatim into a budget anymore. The
-    legacy direct construction (frozenset(snapshot.allowed_tools) with
-    source="mission_snapshot") was a latent trust surface with no live
+    legacy direct construction (frozenset(snapshot.allowed_tools) tagged
+    with the verbatim mission-snapshot provenance) was a latent trust
+    surface with no live
     production caller since Session 76 routed both the per-turn derivation
     and the legacy slice path through the registered-only view; any future
     caller of this name now gets exactly the same authority view as every
