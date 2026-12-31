@@ -177,21 +177,20 @@ def adapt_model_proposals(mission: Any, proposals: Iterable[Any]) -> tuple[Actio
 def owner_budget_from_snapshot(mission: Any) -> OwnerAuthorizedToolBudget:
     """Reconstruct the Mission tool-authority view from the Owner snapshot.
 
-    The snapshot is Owner-minted evidence of the already-granted budget
-    (policy -> owner_tool_budget -> snapshot allowlist). Rebuilding a typed
-    OwnerAuthorizedToolBudget from it does not mint or widen authority: the
-    model request is intersected afterwards and can only narrow. Unknown or
-    malformed allowlists fail closed (OwnerBudgetError / snapshot errors).
+    Session 90 (B3-H4 hardening): this derivation is registered-only. The
+    snapshot allowlist is NEVER read verbatim into a budget anymore. The
+    legacy direct construction (frozenset(snapshot.allowed_tools) with
+    source="mission_snapshot") was a latent trust surface with no live
+    production caller since Session 76 routed both the per-turn derivation
+    and the legacy slice path through the registered-only view; any future
+    caller of this name now gets exactly the same authority view as every
+    live derivation path: the Owner-minted allowlist intersected with the
+    registered tool inventory (pure narrowing: unregistered names are
+    dropped, an empty intersection yields an empty budget, never a fallback
+    grant). Malformed snapshots still fail closed with the same snapshot
+    validation errors as before.
     """
-    from security.mission_authorization import MissionAuthorizationSnapshot
-
-    snapshot = MissionAuthorizationSnapshot.from_dict(dict(getattr(mission, "authorization_snapshot", None) or {}))
-    return OwnerAuthorizedToolBudget(
-        frozenset(snapshot.allowed_tools),
-        source="mission_snapshot",
-        policy_version=str(snapshot.policy_version),
-        owner_approval=str(snapshot.owner_approval),
-    )
+    return registered_owner_budget_from_snapshot(mission)
 
 
 def registered_owner_budget_from_snapshot(mission: Any) -> OwnerAuthorizedToolBudget:
