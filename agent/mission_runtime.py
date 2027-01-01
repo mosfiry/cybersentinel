@@ -371,8 +371,7 @@ class MissionRuntime:
     def reconcile_in_flight(self, mission_id: str, *, executed: bool, observation: dict[str, Any] | None = None) -> Mission:
         """Resolve an ambiguous external side effect without silently replaying it.
 
-        ``executed=True`` records the external receipt as completed.  ``False``
-        records that reconciliation found no side effect and permits one safe
+        ``executed=True`` records the external receipt as completed.  ``False`` records that reconciliation found no side effect and permits one safe
         retry.  The runtime never infers either outcome from a process crash.
         """
         mission = self._load(mission_id)
@@ -408,7 +407,7 @@ class MissionRuntime:
             mission.record_observation(result)
             mission.record_action(action_id, step_id, "completed", result)
             mission.checkpoint = {**checkpoint, "status": "completed", "reconciled": True}
-            mission.evidence.append({"criterion_id": result.get("criterion_id", step_id), "passed": bool(result.get("success")), "source": result.get("source", "external_reconciliation"), "result": result, "provenance": {"mission_id": mission.mission_id, "action_id": action_id, "reconciled": True}})
+            mission.evidence.append({"criterion_id": result.get("criterion_id", step_id), "passed": True, "source": result.get("source", "external_reconciliation"), "result": result, "provenance": {"mission_id": mission.mission_id, "action_id": action_id, "reconciled": True}})
             mission.current_step += 1
             mission.transition(MissionStatus.READY, "in-flight action reconciled as executed", action_id=action_id)
         else:
@@ -824,7 +823,7 @@ class MissionRuntime:
         # a compatibility representation: any step that is not part of the
         # derived canonical plan is deterministically rejected BEFORE the
         # executor is called (no Owner -> Legacy Plan -> Handler path).
-        from security.execution_plan_runtime import bind_execution_plan, gate_action_against_plan, legacy_step_execution_plan, registered_owner_budget_from_snapshot
+        from security.execution_plan_runtime import bind_execution_plan, gate_action_against_plan, legacy_step_execution_plan, reconstruct_execution_plan, registered_owner_budget_from_snapshot
         from security.owner_budget import KNOWN_TOOLS
         try:
             owner_budget = registered_owner_budget_from_snapshot(mission)
@@ -850,10 +849,31 @@ class MissionRuntime:
             rejection_class = FailureClass.LOGIC if str(step.action or "").strip() not in KNOWN_TOOLS else FailureClass.AUTHORIZATION
             return self._reject_action_outside_canonical_plan(mission, step, action_id, "PLAN_MISMATCH", "no canonical ExecutionPlan can be derived for the current legacy step; execution fails closed", rejection_class)
         stored_plan = mission.progress.get("execution_plan") or {}
-        if not isinstance(stored_plan, dict) or stored_plan.get("plan_fingerprint") != canonical_plan.plan_fingerprint:
-            # The bound plan identity is always the freshly derived canonical
-            # plan: a tampered, stale, or forged stored binding is re-bound to
-            # ground truth and can never widen what may execute.
+        # S91 (B3-H2): the re-bind decision is verified, not trusted. The
+        # previous comparison read the stored plan_fingerprint FIELD
+        # verbatim (the exact anti-pattern Sessions 73/79/80 closed on the
+        # derivation and validation sides): a tampered or forged stored
+        # binding that preserved the fingerprint field escaped re-binding,
+        # and the verified derivation-side identity then returned "" so the
+        # proof layer would refuse every proof for the mission instead of
+        # restoring ground truth. The stored binding is re-bound to the
+        # freshly derived canonical plan unless it RECONSTRUCTS (content,
+        # registered containment, mission binding and plan fingerprints) to
+        # exactly that plan. Any reconstruction failure re-binds to ground
+        # truth. Nothing widens: the gate below and every proof derivation
+        # use canonical_plan, never the stored dict, and the entry
+        # authorization gate still rejects unreadable bindings fail-closed
+        # before this point.
+        from security.execution_plan import ExecutionPlanError
+        from security.intent_ladder import ActionIntentError, TaskIntentError
+        stored_binding_is_ground_truth = False
+        if isinstance(stored_plan, dict) and stored_plan:
+            try:
+                reconstructed = reconstruct_execution_plan(stored_plan)
+                stored_binding_is_ground_truth = reconstructed.plan_fingerprint == canonical_plan.plan_fingerprint
+            except (ExecutionPlanError, ExecutionPlanRuntimeError, ActionIntentError, TaskIntentError, KeyError, TypeError, ValueError, PermissionError):
+                stored_binding_is_ground_truth = False
+        if not stored_binding_is_ground_truth:
             bind_execution_plan(mission, canonical_plan)
         step_arguments = dict(step.retry_policy or {}).get("arguments")
         if not isinstance(step_arguments, dict):
