@@ -823,7 +823,7 @@ class MissionRuntime:
         # a compatibility representation: any step that is not part of the
         # derived canonical plan is deterministically rejected BEFORE the
         # executor is called (no Owner -> Legacy Plan -> Handler path).
-        from security.execution_plan_runtime import bind_execution_plan, gate_action_against_plan, legacy_step_execution_plan, reconstruct_execution_plan, registered_owner_budget_from_snapshot
+        from security.execution_plan_runtime import ExecutionPlanRuntimeError, bind_execution_plan, gate_action_against_plan, legacy_step_execution_plan, reconstruct_execution_plan, registered_owner_budget_from_snapshot
         from security.owner_budget import KNOWN_TOOLS
         try:
             owner_budget = registered_owner_budget_from_snapshot(mission)
